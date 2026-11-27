@@ -8,6 +8,7 @@
   var PAGE = 30;
   function catName(v) { var I = root.I18N; return I && I.category ? I.category(v) : v; }   // «Сладости» -> на языке человека
   var SEARCH_DELAY_MS = 300;
+  var TRACK_DELAY_MS = 1500;      // поиск в журнал — когда человек перестал печатать (а не каждая буква)
 
   /** Адрес запроса списка: пустые параметры не отправляются. */
   function listUrl(q, category, offset) {
@@ -20,7 +21,7 @@
     return "/api/v1/public/products?" + params.join("&");
   }
 
-  function photoUrl(ref) { return "/api/v1/public/photo/" + encodeURIComponent(String(ref || "")); }
+  function photoUrl(ref) { return "/api/v1/public/photo/" + encodeURIComponent(String(ref || "")); }   // как Shop.helpers.photoUrl
 
   /** Ответ сервера -> {items, total, next}. Испорченный ответ — пустой список, а не ошибка страницы. */
   function parseList(body) {
@@ -35,7 +36,8 @@
     var $ = function (id) { return doc.getElementById(id); };
     var t = function (key, params) { return I18N.t(key, params); };
     var H = Shop.helpers;
-    var state = { q: "", category: "", items: [], total: 0, next: null, loading: false, seq: 0, open: null, categories: [], timer: null, lastFocus: null };
+    var state = { q: "", category: "", items: [], total: 0, next: null, loading: false, seq: 0, open: null, categories: [], timer: null, lastFocus: null,
+                  trackTimer: null, tracked: "", related: null };
 
     function el(tag, cls, text) {
       var n = doc.createElement(tag);
@@ -59,34 +61,7 @@
       host.hidden = !state.categories.length;
     }
 
-    function tile(item) {
-      var li = el("li", "");
-      var b = el("button", "shoplist__item");
-      b.setAttribute("type", "button");
-      var pic = el("span", "shoplist__pic");
-      if (item.has_photo && item.ref) {
-        var img = doc.createElement("img");
-        img.setAttribute("src", photoUrl(item.ref));
-        img.setAttribute("alt", "");
-        img.setAttribute("loading", "lazy");
-        img.setAttribute("decoding", "async");
-        img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); });
-        pic.appendChild(img);
-      }
-      b.appendChild(pic);
-      var text = el("span", "shoplist__text");
-      if (item.brand) text.appendChild(el("span", "shoplist__brand", item.brand));
-      text.appendChild(el("span", "shoplist__name", item.name));
-      if (Object.prototype.hasOwnProperty.call(item, "price")) {
-        var price = Ticket.formatPrice(item.price);
-        // Нет цены — на плитке ничего не пишем (редизайн 2026-11-15: «Цена не указана» на каждой плитке только мешала искать товар).
-        if (price) text.appendChild(el("span", "shoplist__price", price + " " + t("ticket.price_unit")));
-      }
-      b.appendChild(text);
-      b.addEventListener("click", function () { openCard(item, b); });
-      li.appendChild(b);
-      return li;
-    }
+    function tile(item) { return H.tile(doc, item, t, Ticket, openCard); }
 
     function drawList() {
       var host = $("listHost");
@@ -128,14 +103,40 @@
     }
     function reload() { state.items = []; state.next = null; return load(0); }
 
+    function drawRecs() {
+      var host = $("sheetRecs");
+      if (!host) return;
+      if (!state.open || !state.related || state.related.ref !== state.open.ref) { host.hidden = true; return; }
+      H.renderRelated(doc, host, state.related, t, Ticket, function (item, source) {
+        H.track(win, "rec", { ref: item.ref, source: source });
+        openCard(item, state.lastFocus, true);
+      });
+    }
     function drawCard() {
       if (!state.open) return;
       var item = state.open;
       Ticket.render(doc, $("ticketHost"), H.localize({ state: "matched", product: H.toProduct(item) }, t),
         { t: t, icons: Icons, maxSpecs: H.MAX_SPECS, browse: true });
+      drawRecs();
     }
-    function openCard(item, opener) {
+    function trackSearch() {
+      win.clearTimeout(state.trackTimer);
+      var q = String(state.q || "").trim();
+      if (!q || q === state.tracked) return;
+      state.tracked = q;
+      H.track(win, "search", { query: q });
+    }
+    function openCard(item, opener, fromRec) {
+      if (!fromRec) H.track(win, "card", { ref: item.ref });
       state.open = item; state.lastFocus = opener || null;
+      state.related = null;
+      var ref = item.ref;
+      H.loadRelated(win, ref).then(function (related) {
+        if (!state.open || state.open.ref !== ref) return;
+        related.ref = ref;
+        state.related = related;
+        drawRecs();
+      });
       var photo = $("sheetPhoto");
       if (item.has_photo && item.ref) { $("sheetImg").setAttribute("src", photoUrl(item.ref)); photo.hidden = false; }
       else { $("sheetImg").removeAttribute("src"); photo.hidden = true; }
@@ -146,6 +147,8 @@
       $("sheet").hidden = false;
       doc.body.setAttribute("data-sheet", "open");
       $("sheetClose").focus();
+      var box = $("sheet").firstElementChild || null;
+      if (box && fromRec) box.scrollTop = 0;
     }
     function closeCard() {
       state.open = null;
@@ -163,9 +166,11 @@
     $("searchInput").addEventListener("input", function () {
       win.clearTimeout(state.timer);
       state.timer = win.setTimeout(function () { state.q = $("searchInput").value; reload(); }, SEARCH_DELAY_MS);
+      win.clearTimeout(state.trackTimer);
+      state.trackTimer = win.setTimeout(function () { state.q = $("searchInput").value; trackSearch(); }, TRACK_DELAY_MS);
     });
     $("searchInput").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { win.clearTimeout(state.timer); state.q = $("searchInput").value; reload(); }
+      if (e.key === "Enter") { win.clearTimeout(state.timer); state.q = $("searchInput").value; reload(); trackSearch(); }
     });
     $("moreBtn").addEventListener("click", function () { if (state.next !== null && !state.loading) load(state.next); });
     $("sheetClose").addEventListener("click", closeCard);
@@ -182,6 +187,7 @@
         drawCategories();
       }, function () { drawCategories(); });
     drawCategories();
+    H.track(win, "list");
     var done = reload();
 
     return { state: state, reload: reload, load: load, openCard: openCard, closeCard: closeCard, ready: done };

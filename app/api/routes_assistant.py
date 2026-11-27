@@ -3,6 +3,7 @@
 
   GET  /api/v1/assistant/status   работает ли помощник, заняты ли покупатели распознаванием     — assistant:use (только владелец)
   GET  /api/v1/assistant/scans    ?days=30 — сводка сканов покупателей числами, без модели       — + catalog:read
+  GET  /api/v1/assistant/shoppers ?days=30 — что делают покупатели (ищут, смотрят), без модели  — + catalog:read
   GET  /api/v1/assistant/hints    подсказки «у 40 товаров нет фото», без модели, ничего не меняют — + catalog:read
   POST /api/v1/assistant/chat     {messages: [{role, content}], lang} -> {reply, tools, seconds, proposal, ui}
   POST /api/v1/assistant/act      {action: предложение} — владелец нажал «Сделать» (или «Отменить»)  — + catalog:write
@@ -72,6 +73,18 @@ def assistant_scans(
     """Сводка «Почему не узнал» сверху страницы помощника — считает программа, модель не нужна (цифры всегда верные, видны и
     там, где модели нет). Те же числа получает модель через scan_problems (документ 16, §10.5)."""
     return assistant_tools.scan_report(db, days)
+
+
+@router.get("/shoppers")
+def assistant_shoppers(
+    days: int = Query(30, ge=1, le=90),
+    db: Session = Depends(get_db),
+    _assistant: CurrentUser = Depends(require_permission(Permission.ASSISTANT_USE)),
+    _reader: CurrentUser = Depends(require_permission(Permission.CATALOG_READ)),
+) -> dict:
+    """Сводка «Что делают покупатели» на странице помощника: что ищут, чего нет в каталоге, что смотрят, каким товарам нужны фото
+    или цена — считает программа, модель не нужна. Те же числа получает модель через shopper_activity."""
+    return assistant_tools.shopper_report(db, days)
 
 
 @router.get("/hints")

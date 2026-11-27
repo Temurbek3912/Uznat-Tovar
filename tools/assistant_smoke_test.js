@@ -144,6 +144,28 @@ test("сводка сканов сверху страницы: числа и с�
   ["title", "days", "period", "missing_tip", "error"].forEach((k) => tr("assistant.scans_" + k, { n: 1 }));
 });
 
+test("сводка «Что делают покупатели»: посещения, языки, что ищут и чего нет, чему нужны фото и цена; пусто — словами", () => {
+  const rep = {
+    days: 30, started: true, visits: 12, kinds: { open: 10, list: 5, photo: 7, barcode: 2, search: 6, card: 9, rec: 3 }, searches: 6,
+    langs: { ru: 8, uz: 3, hack: 5 }, not_found_total: 1, not_found: [{ query: "айран", times: 3 }],
+    searched: [{ query: "кола", times: 2, found: 4 }], viewed: [{ sku: "COLA", name: "Кола", views: 5 }],
+    needs_total: 1, needs: [{ sku: "COLA", name: "Кола", views: 5, tips: ["no_photo", "no_price", "hack"] }],
+  };
+  const sum = Assistant.shopperSummary(rep, tr);
+  assert.strictEqual(sum.line, "За 30 дн. страницу покупателя открывали 12 раз. Сняли фото — 7, штрихкод — 2, искали в списке — 6, открыли карточку — 9, нажали рекомендацию — 3.");
+  assert.strictEqual(sum.langs, "Языки страницы: Русский — 8, Oʻzbekcha — 3.");
+  assert.deepStrictEqual(sum.groups.map((g) => g.title), ["Искали, а в каталоге нет: 1", "Часто смотрят, а нет фото или цены: 1", "Что ищут чаще всего", "Что смотрят чаще всего"]);
+  assert.deepStrictEqual(sum.groups[0].rows, ["«айран» — раз: 3"]);
+  assert.strictEqual(sum.groups[1].rows[0], "«Кола» (артикул COLA) — просмотров: 5 — добавьте фото; укажите цену");
+  assert.deepStrictEqual(sum.groups[2].rows, ["«кола» — раз: 2, нашлось товаров: 4"]);
+  assert.deepStrictEqual(Assistant.shopperSummary({ started: false }, tr).notes, [tr("assistant.shoppers_not_started")]);
+  assert.deepStrictEqual(Assistant.shopperSummary({ started: true, visits: 0, kinds: {}, searches: 0 }, tr).notes, [tr("assistant.shoppers_none")]);
+  assert.strictEqual(Assistant.shopperSummary(null, tr).line, "");
+  ["title", "error"].forEach((k) => tr("assistant.shoppers_" + k));
+  ["searched_missing", "viewed_needs"].forEach((k) => tr("assistant.hint." + k, { n: 1, days: 30 }));
+  tr("assistant.example_shoppers");
+});
+
 test("массовое изменение: заголовок с числом и знаком, строки «было → станет», пропущенные и «всё вместе»; в архив — без «было»", () => {
   const action = { kind: "bulk", field: "price", change: "price_percent", value: 10, skipped: 1, where: "category", query: "Напитки",
                    rows: [{ sku: "COLA", name: "Кока-кола", before: 9000, after: 9900 }, { sku: "FANTA", name: "Фанта", before: 8000, after: 8800 }] };

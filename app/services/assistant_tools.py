@@ -25,7 +25,7 @@ from app.core import text_search
 from app.core.security import CurrentUser, Permission, utcnow
 from app.db.models import PRODUCT_ACTIVE, PRODUCT_ARCHIVED, Product, ProductBarcodeORM, ScanEventORM
 from app.services import assistant_actions as actions
-from app.services import category_words, price_list, scan_log
+from app.services import category_words, price_list, scan_log, shop_events
 from app.services.barcode import search_keys
 from app.services.catalog_upload import DEFAULT_BRAND, DEFAULT_CATEGORY
 from app.services.product_images import PhotoRegistry
@@ -540,9 +540,84 @@ def scan_report(db, days: int) -> dict:
             "many_unknown": bool(rows) and counts["unknown"] * 4 >= len(rows)}
 
 
+VIEWED_OFTEN = 3                # «часто смотрят» — от стольких просмотров товара за выбранные дни
+SHOPPER_TIPS = ("no_photo", "no_price")
+
+
+def shopper_report(db, days: int) -> dict:
+    """Что делают покупатели на странице «Узнать товар» за days дней (app/services/shop_events.py) — числами, без готовых фраз.
+    Его показывает страница помощника сразу, без модели (GET /assistant/shoppers), и из него же собирается shopper_activity.
+      visits, kinds, langs — сколько посещений (вкладок), действий каждого вида и на каких языках смотрели;
+      searched        — что искали (последнее слово человека в поиске): query, times, found (сколько нашлось в последний раз);
+      not_found       — искали, а в каталоге ничего нет: query, times — совет «добавьте товар»;
+      viewed          — что смотрят чаще всего: sku, name, views;
+      needs           — часто смотрят, а нет фото или цены: sku, name, views, tips (SHOPPER_TIPS);
+      started         — были ли действия вообще (False — программа ещё не начала их считать)."""
+    days = max(1, min(int(days), shop_events.KEEP_DAYS))
+    since = utcnow() - timedelta(days=days)
+    out = {"days": days, "started": shop_events.started(db)} | shop_events.counts(db, since)
+    found_last: dict[str, int] = {}
+    times: Counter = Counter()
+    for r in shop_events.searches(db, since):
+        times[r.query] += 1
+        found_last[r.query] = r.found if isinstance(r.found, int) else 0
+    out["searches"] = sum(times.values())
+    out["searched"] = [{"query": q, "times": n, "found": found_last[q]} for q, n in times.most_common(SHOW_ROWS)]
+    missing = [(q, n) for q, n in times.most_common() if not found_last[q]]
+    out["not_found_total"] = len(missing)
+    out["not_found"] = [{"query": q, "times": n} for q, n in missing[:SHOW_ROWS]]
+    views = shop_events.views(db, since)
+    products = {p.id: p for p in _active(db).filter(Product.id.in_(list(views))).all()} if views else {}
+    ranked = sorted((pid for pid in views if pid in products), key=lambda pid: (-views[pid], products[pid].sku))
+    out["viewed"] = [{"sku": products[pid].sku, "name": _cut(products[pid].name, 60), "views": views[pid]}
+                     for pid in ranked[:SHOW_ROWS]]
+    often = [pid for pid in ranked if views[pid] >= VIEWED_OFTEN]
+    photos = _photo_counts(db, often)
+    needs = []
+    for pid in often:
+        tips = [t for t, bad in (("no_photo", not photos.get(pid)), ("no_price", products[pid].expected_price is None)) if bad]
+        if tips:
+            needs.append({"sku": products[pid].sku, "name": _cut(products[pid].name, 60), "views": views[pid], "tips": tips})
+    out["needs_total"] = len(needs)
+    out["needs"] = needs[:SHOW_ROWS]
+    return out
+
+
+_SHOPPER_TIP_TEXT = {"no_photo": "добавьте фото — без него товар не узнаётся по виду и не виден в списке",
+                     "no_price": "укажите цену — покупатель её ищет"}
+
+
+SHOPPER_ROWS = 4                # в итоге для модели — по 4 строки: вместе со сканами он должен уложиться в MAX_RESULT_CHARS
+
+
+def shopper_activity(db, args: dict) -> dict:
+    """Что делают покупатели (задание владельца 2026-11-27) — часть итога scan_problems («shoppers»): что ищут, чего нет в
+    каталоге, каким часто открываемым товарам нужны фото или цена. Числа — shopper_report. Отдельного инструмента нет: каждый
+    инструмент удлиняет подсказку модели, а у маленького движка она ограничена."""
+    rep = shopper_report(db, _days(args))
+    k = rep["kinds"]
+    out = {"days": rep["days"], "summary": (
+        f"За {rep['days']} дн. страницу покупателя открывали {rep['visits']} раз (посещений). Фото товара сняли {k['photo']} раз, "
+        f"штрихкод — {k['barcode']}, искали в списке — {rep['searches']}, открыли карточку — {k['card']}, "
+        f"нажали рекомендацию — {k['rec']}.")}
+    if rep["langs"]:
+        out["languages"] = rep["langs"]
+    if not rep["started"]:
+        out["note"] = "Действий покупателей ещё нет: программа начала их считать с этого обновления."
+    if rep["searched"]:
+        out["searched"] = [{"query": s["query"], "times": s["times"], "found": s["found"]} for s in rep["searched"][:SHOPPER_ROWS]]
+    if rep["not_found"]:
+        out["not_found"] = rep["not_found"][:SHOPPER_ROWS]
+        out["not_found_advice"] = "это искали, а в каталоге ничего не нашлось: если такое продаётся — добавьте товар с фото и ценой"
+    if rep["needs"]:
+        out["needs"] = [{k2: n[k2] for k2 in ("sku", "name", "views")} | {"advice": "; ".join(_SHOPPER_TIP_TEXT[t] for t in n["tips"])}
+                        for n in rep["needs"][:SHOPPER_ROWS]]
+    return out
+
+
 HINT_DAYS = 30                  # подсказки по сканам — за 30 дней (как сводка сканов по умолчанию)
 HINT_NAMES = 3                  # названий в подсказке: «Fanta, Sprite, Pepsi и ещё 37»
-HINTS = ("empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing")
+HINTS = ("empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing", "searched_missing", "viewed_needs")
 
 
 def hints(db) -> dict:
@@ -572,6 +647,12 @@ def hints(db) -> dict:
     if rep["missing_total"]:
         out.append({"code": "missing", "n": rep["missing_total"],
                     "names": [m["name"] for m in rep["missing"] if m["name"]][:HINT_NAMES]})
+    shop = shopper_report(db, HINT_DAYS)
+    if shop["not_found_total"]:
+        out.append({"code": "searched_missing", "n": shop["not_found_total"],
+                    "names": [m["query"] for m in shop["not_found"][:HINT_NAMES]]})
+    if shop["needs_total"]:
+        out.append({"code": "viewed_needs", "n": shop["needs_total"], "names": [m["name"] for m in shop["needs"][:HINT_NAMES]]})
     return {"active": len(products), "days": HINT_DAYS, "hints": out}
 
 
@@ -599,6 +680,7 @@ def scan_problems(db, args: dict) -> dict:
         out["missing_advice"] = "этих товаров нет в каталоге (уже проверено, искать не нужно): если они продаются — добавьте их с фото"
     if rep["many_unknown"]:
         out["not_understood_advice"] = "много сканов не поняли совсем: попросите снимать ближе, при хорошем свете, штрихкодом к камере"
+    out["shoppers"] = shopper_activity(db, args)
     return out
 
 
@@ -748,7 +830,7 @@ TOOLS: tuple[Tool, ...] = (
          "Всё о товаре по артикулу или штрихкоду.",
          {"product": "артикул или штрихкод"}, product_details, required=("product",)),
     Tool("scan_problems", Permission.CATALOG_READ,
-         "Почему не узнаёт: сканы покупателей за days дней — что узнаётся плохо, чего нет в каталоге.",
+         "Покупатели за days дней: что узнаётся плохо, что ищут, чего нет в каталоге, чему нужны фото или цена.",
          {"days": "1–90, обычно 30"}, scan_problems, answer_next=True, wants_lang=True),
     Tool("staff_list", Permission.USER_MANAGE, "Сотрудники: кто есть, роль.", {}, staff_list,
          answer_next=True, wants_lang=True),

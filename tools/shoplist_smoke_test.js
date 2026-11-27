@@ -32,6 +32,9 @@ function boot(opts) {
   const calls = [];
   const reply = opts.reply || ((url) => {
     if (url.startsWith("/api/v1/public/store")) return { name: "Магазин у дома", card_fields: ["price"] };
+    if (url.startsWith("/api/v1/public/related/")) return opts.related || { similar: [{ ref: "r5", name: "Пепси", brand: "", has_photo: true, price: 8000, details: {} }],
+                                                                    together: [{ ref: "r6", name: "Чипсы", brand: "Lay's", has_photo: false, details: {} }] };
+    if (url.startsWith("/api/v1/public/event")) return null;
     if (url.startsWith("/api/v1/public/categories")) return { items: [{ name: "Напитки", count: 2 }, { name: "<b>x</b>", count: 1 }] };
     if (url.startsWith("/api/v1/public/products")) {
       const items = opts.items || ITEMS;
@@ -150,6 +153,33 @@ function boot(opts) {
     assert.ok(p.$("listError").textContent.includes("не получается показать"));
     p = boot({ items: [] }); await flush();
     assert.ok(p.$("countNote").textContent.includes("нет товаров"));
+  });
+
+  await test("журнал и рекомендации: открыл список, карточку, искал (после паузы, один раз), нажал «с этим смотрят» — карточка этого товара", async () => {
+    const p = boot(); await flush();
+    const events = () => p.calls.filter((c) => c.url === "/api/v1/public/event").map((c) => JSON.parse(c.options.body));
+    assert.deepStrictEqual(events().map((e) => e.kind), ["list"]);
+    assert.ok(events().every((e) => e.lang === "ru" && !("ip" in e)));
+    p.$("listHost").byClass("shoplist__item")[0].click(); await flush();
+    assert.deepStrictEqual(events()[1], { kind: "card", lang: "ru", ref: "r1" });
+    assert.ok(p.calls.some((c) => c.url === "/api/v1/public/related/r1"));
+    const recs = p.$("sheetRecs");
+    assert.strictEqual(recs.hidden, false);
+    assert.ok(recs.textContent.includes("С этим смотрят") && recs.textContent.includes("Похожие товары"));
+    assert.ok(recs.textContent.indexOf("С этим смотрят") < recs.textContent.indexOf("Похожие товары"));
+    const tiles = recs.byClass("shoplist__item");
+    assert.deepStrictEqual(tiles.map((b) => b.textContent.includes("Чипсы") || b.textContent.includes("Пепси")), [true, true]);
+    tiles[0].click(); await flush();
+    assert.deepStrictEqual(events()[2], { kind: "rec", lang: "ru", ref: "r6", source: "together" });
+    assert.strictEqual(events().filter((e) => e.kind === "card").length, 1, "переход по рекомендации — не второй «открыл карточку»");
+    assert.ok(p.$("ticketHost").textContent.includes("Чипсы"));
+    p.$("sheetClose").click();
+    p.$("searchInput").value = "кола"; p.$("searchInput").dispatch("input"); p.runTimers(); await flush();
+    p.$("searchInput").dispatch("keydown", { key: "Enter" }); await flush();
+    assert.deepStrictEqual(events().filter((e) => e.kind === "search"), [{ kind: "search", lang: "ru", query: "кола" }]);
+    const none = boot({ related: { similar: [], together: [] } }); await flush();
+    none.$("listHost").byClass("shoplist__item")[0].click(); await flush();
+    assert.strictEqual(none.$("sheetRecs").hidden, true, "рекомендаций нет — блока нет");
   });
 
   await test("без innerHTML/eval/хранилища и внешних адресов; страница и скрипт открыты на входе покупателя; тексты на всех языках", () => {

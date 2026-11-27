@@ -52,6 +52,32 @@ test("ошибки — понятными словами: частота с се
   assert.strictEqual(H.errorKey(500, null).key, "shop.err_unavailable");
 });
 
+test("действия покупателя: только известные поля, пустые не уходят; номер вкладки — случайный, из 16 букв и цифр, один на вкладку", () => {
+  assert.deepStrictEqual(H.eventBody("open", null, "uz", "abcDEF1234567890"), { kind: "open", lang: "uz", visit: "abcDEF1234567890" });
+  assert.deepStrictEqual(H.eventBody("search", { query: "x".repeat(300), ip: "1.2.3.4", ref: "" }, null, null), { kind: "search", query: "x".repeat(100) });
+  const store = {}; const win = { sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+    crypto: { getRandomValues: (a) => { for (let i = 0; i < a.length; i++) a[i] = i * 7; return a; } } };
+  const v = H.visitId(win);
+  assert.ok(/^[A-Za-z0-9]{16}$/.test(v)); assert.strictEqual(H.visitId(win), v);
+  assert.strictEqual(H.visitId({}), null, "нет хранилища — без номера, страница работает");
+  const sent = []; const w2 = { I18N: { getLang: () => "en" }, sessionStorage: win.sessionStorage,
+    fetch: (url, o) => { sent.push([url, o]); return Promise.reject(new Error("offline")); } };
+  H.track(w2, "card", { ref: "r1" });
+  assert.strictEqual(sent[0][0], "/api/v1/public/event");
+  assert.deepStrictEqual(JSON.parse(sent[0][1].body), { kind: "card", lang: "en", visit: v, ref: "r1" });
+  assert.strictEqual(sent[0][1].credentials, "omit");
+  H.track({ fetch: () => { throw new Error("x"); } }, "open");            // ошибка журнала не ломает страницу
+});
+
+test("рекомендации: из ответа — только плитки с названием и номером; номер товара переходит в карточку", () => {
+  assert.deepStrictEqual(H.parseRelated(null), { similar: [], together: [] });
+  const r = H.parseRelated({ similar: [{ name: "A", ref: "a" }, { name: "B" }, null], together: "x" });
+  assert.deepStrictEqual(r, { similar: [{ name: "A", ref: "a" }], together: [] });
+  assert.strictEqual(H.toProduct({ name: "A", ref: "r7", details: {} }).ref, "r7");
+  assert.strictEqual(H.toProduct({ name: "A", ref: 5, details: {} }).ref, undefined);
+  assert.ok(html.includes('id="recsHost"'));
+});
+
 test("уменьшение снимка: длинная сторона не больше предела, пропорции сохраняются, мелкие не увеличиваются", () => {
   assert.deepStrictEqual(H.fitSize(4000, 3000, 1600), { width: 1600, height: 1200 });
   assert.deepStrictEqual(H.fitSize(3000, 4000, 1600), { width: 1200, height: 1600 });

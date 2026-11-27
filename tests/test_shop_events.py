@@ -1,0 +1,147 @@
+"""Действия покупателей и рекомендации (задание владельца 2026-11-27): журнал обезличен (без адреса, устройства, фото), хранится
+90 дней; «похожие товары» — по виду из индекса и по категории; «с этим смотрят» — когда данных хватает; сводка и советы владельцу."""
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+
+from app.core.security import utcnow  # noqa: E402
+from app.db.models import PRODUCT_ARCHIVED, Product, ShopEventORM  # noqa: E402
+from app.services import shop_events, shop_recs  # noqa: E402
+from tests.test_public_api import barcode_jpeg, env, identify  # noqa: E402,F401 — общая подделка сервера покупателя
+
+VISIT = "abcdefgh12345678"
+
+
+def event(e, kind, **extra):
+    return e.client.post("/api/v1/public/event", json={"kind": kind, "lang": "uz", "visit": VISIT, **extra})
+
+
+def rows(e):
+    with e.Session() as db:
+        return db.query(ShopEventORM).order_by(ShopEventORM.at).all()
+
+
+def test_events_are_anonymous_checked_and_search_counts_are_the_servers(env):
+    env.routes.browse_limit.reset()
+    for kind, extra in (("open", {}), ("list", {}), ("card", {"ref": env.cola}), ("search", {"query": "  КОЛА "}),
+                        ("search", {"query": "айран"}), ("search", {"query": "4780001234562"}),
+                        ("rec", {"ref": env.fanta, "source": "together"}), ("rec", {"ref": env.fanta, "source": "hack"}),
+                        ("photo", {}), ("hack", {}), ("card", {"ref": "ghost"}), ("search", {"query": "   "})):
+        assert event(env, kind, **extra).status_code == 204          # всегда 204: журнал покупателю не мешает
+    got = [(r.kind, r.query, r.found, r.source, r.product_id) for r in rows(env)]
+    assert got == [("open", None, None, None, None), ("list", None, None, None, None), ("card", None, None, None, env.cola),
+                   ("search", "кола", 1, None, None), ("search", "айран", 0, None, None),
+                   ("barcode", "4780001234562", 1, "typed", None),   # набранный штрихкод — «штрихкод», нашёлся товар
+                   ("rec", None, None, "together", env.fanta), ("rec", None, None, None, env.fanta)]
+    assert {(r.lang, r.visit) for r in rows(env)} == {("uz", VISIT)}
+    columns = set(ShopEventORM.__table__.columns.keys())
+    assert columns == {"id", "at", "kind", "lang", "visit", "product_id", "query", "found", "source"}     # ни адреса, ни устройства
+    assert event(env, "open", visit="<script>", lang="xx").status_code == 204
+    assert (rows(env)[-1].visit, rows(env)[-1].lang) == (None, None)
+
+
+def test_identify_records_a_photo_or_barcode_event_with_the_visit(env):
+    env.client.post(f"/api/v1/public/identify?lang=en&visit={VISIT}", content=barcode_jpeg(), headers={"Content-Type": "image/jpeg"})
+    env.answer = {"status": "unknown", "product": None, "candidates": [], "demo_mode": False}
+    identify(env)
+    got = [(r.kind, r.source, r.product_id, r.found, r.lang, r.visit) for r in rows(env)]
+    assert got == [("barcode", "photo", env.cola, 1, "en", VISIT), ("photo", None, None, 0, None, None)]
+
+
+def test_typed_searches_count_once_and_old_rows_go_away():
+    class R:
+        def __init__(self, visit, query):
+            self.visit, self.query = visit, query
+    seq = [R("a", "мол"), R("a", "моло"), R("b", "мо"), R("a", "молоко"), R("a", "хлеб"), R(None, "x"), R(None, "xy")]
+    assert [(r.visit, r.query) for r in shop_events.last_searches(seq)] == [("b", "мо"), ("a", "молоко"), ("a", "хлеб"),
+                                                                           (None, "x"), (None, "xy")]
+    assert shop_events.make_row("search", query="Ё" * 300).query == "е" * shop_events.QUERY_MAX
+    assert shop_events.make_row("barcode", query="12ab").query is None
+
+
+def test_old_events_are_purged(env):
+    with env.Session() as db:
+        db.add(ShopEventORM(at=utcnow() - timedelta(days=shop_events.KEEP_DAYS + 1), kind="open"))
+        db.add(ShopEventORM(at=utcnow(), kind="open"))
+        db.commit()
+        assert shop_events.purge_old(db) == 1
+
+
+def _views(db, visits):
+    now = utcnow()
+    for visit, ids in visits.items():
+        for pid in ids:
+            db.add(ShopEventORM(at=now, kind="card", visit=visit, product_id=pid))
+    db.commit()
+
+
+def test_related_similar_by_look_then_category_and_together_only_with_enough_data(env, tmp_path, monkeypatch):
+    from app.pipeline.matcher import NumpyCatalogIndex
+
+    env.routes.browse_limit.reset()
+    with env.Session() as db:
+        water = Product(sku="WATER", name="Вода", brand="", category="Вода")
+        chips = Product(sku="CHIPS", name="Чипсы", brand="", category="Снеки")
+        old = Product(sku="OLD", name="Старая кола", brand="", category="Напитки", status=PRODUCT_ARCHIVED)
+        db.add_all([water, chips, old])
+        db.commit()
+        ids = {p.sku: p.id for p in db.query(Product)}
+    index = NumpyCatalogIndex()
+    vec = lambda *x: np.array(x, np.float32) / np.linalg.norm(x)  # noqa: E731
+    index.add(ids["COLA"], np.stack([vec(1, 0, 0), vec(1, .1, 0)]))
+    index.add(ids["WATER"], vec(.9, .2, 0))          # по виду похожа на колу, хотя категория другая
+    index.add(ids["OLD"], vec(1, 0, 0))              # в архиве — не советуется
+    index.add(ids["CHIPS"], vec(0, 0, 1))            # не похож
+    path = tmp_path / "catalog.npz"
+    index.save(str(path))
+    monkeypatch.setattr(shop_recs, "_index_path", lambda: path)
+
+    body = env.client.get(f"/api/v1/public/related/{ids['COLA']}").json()
+    assert [i["name"] for i in body["similar"]] == ["Вода", "Фанта 0,5 л"]        # по виду, затем той же категории
+    assert body["together"] == [] and set(body["similar"][0]) >= {"ref", "has_photo", "name"}
+    with env.Session() as db:
+        _views(db, {"v1": [ids["COLA"], ids["CHIPS"]]})
+    assert env.client.get(f"/api/v1/public/related/{ids['COLA']}").json()["together"] == []       # одна вкладка — мало
+    with env.Session() as db:
+        _views(db, {"v2": [ids["CHIPS"], ids["COLA"]], "v3": [ids["OLD"], ids["COLA"]], "v4": [ids["OLD"], ids["COLA"]]})
+    body = env.client.get(f"/api/v1/public/related/{ids['COLA']}").json()
+    assert [i["name"] for i in body["together"]] == ["Чипсы"]                      # товар в архиве не советуется
+    assert "Чипсы" not in [i["name"] for i in body["similar"]]
+    assert env.client.get(f"/api/v1/public/related/{ids['OLD']}").status_code == 404
+    assert env.client.get("/api/v1/public/related/ghost").json()["code"] == "public_product_not_found"
+
+    monkeypatch.setattr(shop_recs, "_index_path", lambda: tmp_path / "none.faiss")     # нет индекса — только категория
+    assert [i["name"] for i in env.client.get(f"/api/v1/public/related/{ids['COLA']}").json()["similar"]] == ["Фанта 0,5 л"]
+
+
+def test_owner_summary_and_hints_say_what_to_add_and_what_needs_a_photo_or_price(env):
+    from app.services import assistant, assistant_tools as T
+
+    now = utcnow()
+    with env.Session() as db:
+        assert T.shopper_report(db, 30)["started"] is False
+        for n, (visit, lang) in enumerate((("v1", "ru"), ("v2", "uz"), ("v3", "uz"))):
+            db.add(ShopEventORM(at=now - timedelta(minutes=10 - n), kind="open", visit=visit, lang=lang))
+            db.add(ShopEventORM(at=now - timedelta(minutes=9 - n), kind="card", visit=visit, product_id=env.fanta))
+        for q, found in (("айр", 0), ("айран", 0), ("кола", 1)):
+            db.add(ShopEventORM(at=now, kind="search", visit="v1", query=q, found=found))
+            now += timedelta(seconds=1)
+        db.add(ShopEventORM(at=now - timedelta(days=40), kind="search", visit="v9", query="старое", found=0))
+        db.commit()
+        rep = T.shopper_report(db, 30)
+        assert (rep["visits"], rep["langs"], rep["searches"]) == (3, {"ru": 1, "uz": 2}, 2)
+        assert rep["not_found"] == [{"query": "айран", "times": 1}]
+        assert rep["viewed"] == [{"sku": "FANTA", "name": "Фанта 0,5 л", "views": 3}]
+        assert rep["needs"] == [{"sku": "FANTA", "name": "Фанта 0,5 л", "views": 3, "tips": ["no_photo", "no_price"]}]
+        hints = {h["code"]: h for h in T.hints(db)["hints"]}
+        assert hints["searched_missing"]["names"] == ["айран"] and hints["viewed_needs"]["n"] == 1
+        out = T.scan_problems(db, {})
+        assert out["shoppers"]["not_found"] == [{"query": "айран", "times": 1}]
+        assert "добавьте фото" in out["shoppers"]["needs"][0]["advice"]
+        assert len(json.dumps(out, ensure_ascii=False)) < assistant.MAX_RESULT_CHARS

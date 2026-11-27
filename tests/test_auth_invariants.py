@@ -23,6 +23,7 @@ PUBLIC_ROUTES = {("post", "/auth/login"), ("post", "/auth/login/2fa"), ("post", 
                  # список товаров покупателя (шаг 3, 2026-11-15): только товары не из архива, только поля карточки магазина,
                  # миниатюры; своё ограничение частоты (tests/test_public_api.py)
                  ("get", "/public/products"), ("get", "/public/categories"), ("get", "/public/photo/{ref}"),
+                 ("post", "/public/event"), ("get", "/public/related/{ref}"),   # действия покупателя (обезличено) и рекомендации
                  # вход ПИН-кодом и ссылка «Придумайте ПИН» (решение владельца 2026-11-15): только с самого компьютера программы —
                  # каждый проверяет это первой строкой (test_pin_routes_check_this_computer_first, tests/test_local_pin.py)
                  ("get", "/auth/local"), ("post", "/auth/pin"), ("post", "/auth/setup/check"), ("post", "/auth/setup")}

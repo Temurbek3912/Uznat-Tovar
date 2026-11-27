@@ -39,3 +39,10 @@
 .shoplist__credit { margin: -4px 0 0; font-size: 12px; color: var(--ink-muted); text-align: center; }
 body[data-sheet="open"] { overflow: hidden; }
 @media (min-width: 600px) { .shoplist__sheet { align-items: center; } .shoplist__sheet-box { border-radius: 16px; } }
+/* Рекомендации под карточкой: «С этим смотрят», «Похожие товары» — лента плиток, листается вбок */
+.recs { display: flex; flex-direction: column; gap: 8px; }
+.recs[hidden] { display: none; }
+.recs__title { font-size: 1rem; font-weight: 600; margin: 8px 0 0; }
+.recs__grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(128px, 38%); gap: 8px; overflow-x: auto; list-style: none; margin: 0; padding: 0 0 4px; scroll-snap-type: x proximity; }
+.recs__grid > li { scroll-snap-align: start; }
+@media (min-width: 600px) { .recs__grid { grid-auto-columns: minmax(140px, 23%); } }

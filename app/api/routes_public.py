@@ -7,6 +7,8 @@
   GET  /api/v1/public/products   список товаров магазина: поиск (q), категория (category), «показать ещё» (offset)
   GET  /api/v1/public/categories категории товаров с числом товаров — для фильтров списка
   GET  /api/v1/public/photo/{ref} миниатюра витринного фото товара из списка
+  POST /api/v1/public/event       действие покупателя на странице (открыл, искал, открыл карточку…) — обезличено
+  GET  /api/v1/public/related/{ref} «похожие товары» и «с этим смотрят» для карточки
 
 Что гарантируется:
   * кадр — только в памяти (D-10а): принимается без временных файлов (app/core/memory_upload.py), на распознавание по виду
@@ -29,6 +31,7 @@ import logging
 import math
 
 from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -137,14 +140,18 @@ def public_result(db: Session, result: dict) -> dict:
         for item in result.get("candidates") or []:
             card = public_card(db.get(Product, item.get("id")), fields)
             if card is not None:
+                card["ref"] = str(item.get("id"))
                 candidates.append(card)
     if status not in ("matched", "uncertain") or product is None:
         return {"status": "unknown", "by": None, "product": None, "candidates": []}
-    return {"status": status, "by": result.get("by"), "product": public_card(product, fields), "candidates": candidates}
+    card = public_card(product, fields)
+    card["ref"] = product.id                  # номер товара, как в списке товаров: по нему страница просит «похожие»
+    return {"status": status, "by": result.get("by"), "product": card, "candidates": candidates}
 
 
 @router.post("/identify")
-async def public_identify(request: Request, lang: str | None = None, db: Session = Depends(get_db)) -> dict:
+async def public_identify(request: Request, lang: str | None = None, visit: str | None = None,
+                          db: Session = Depends(get_db)) -> dict:
     """Покупатель узнаёт товар по фото (штрихкод на фото — точнее и быстрее). Ответ: status matched | uncertain |
     not_in_catalog | unknown; product — публичная карточка, candidates — варианты при uncertain, guess — название товара,
     которого нет в базе (not_in_catalog). lang — язык страницы (ru, uz, uz-Cyrl, en): на нём называется товар вне базы."""
@@ -168,6 +175,11 @@ async def public_identify(request: Request, lang: str | None = None, db: Session
         from app.services import scan_log      # итог скана для помощника «почему не узнал» (без кадра и без покупателя)
         product = result.get("product") if isinstance(result.get("product"), dict) else None
         scan_log.record(db, answer, product_id=product.get("id") if answer.get("product") and product else None)
+        from app.services import shop_events   # действие покупателя «снял фото» (штрихкод на фото — «штрихкод»)
+        found = answer.get("status") in ("matched", "uncertain")
+        shop_events.record(db, "barcode" if answer.get("by") == "barcode" else "photo", lang=lang, visit=visit,
+                           product_id=answer["product"]["ref"] if found else None, found=int(found),
+                           source="photo" if answer.get("by") == "barcode" else None)
     return answer
 
 
@@ -196,13 +208,30 @@ def _folder_photo(product: Product):
     return files[0] if files else None
 
 
+def list_items(db: Session, products: list[Product]) -> list[dict]:
+    """Товары -> плитки списка покупателя: публичная карточка + ref (номер для миниатюры) и has_photo."""
+    from app.services.product_images import PhotoRegistry
+
+    fields = card_fields(db)
+    covers = PhotoRegistry(db).summaries([p.id for p in products])
+    items = []
+    for p in products:
+        item = shop_card.card(p, fields)
+        summary = covers.get(p.id)
+        item["ref"] = p.id
+        item["has_photo"] = bool(summary.cover_id) if summary is not None else _folder_photo(p) is not None
+        if summary is not None and summary.cover_id and summary.cover_credit:
+            item["photo_credit"] = summary.cover_credit          # «Фото: Open Food Facts, CC BY-SA» под фото
+        items.append(item)
+    return items
+
+
 @router.get("/products")
 def public_products(request: Request, q: str = "", category: str = "", offset: int = 0, limit: int = LIST_LIMIT,
                     db: Session = Depends(get_db)) -> dict:
     """Список товаров магазина для покупателя (только товары в каталоге, не в архиве). q — поиск по названию, бренду и
     штрихкоду (как на странице «Товары»: регистр, ё/е, узбекские апострофы); category — точное название категории.
     Ответ: total, items (карточка + ref и has_photo), next_offset (None — товаров больше нет)."""
-    from app.services.product_images import PhotoRegistry
     from app.services.product_search import apply_search
 
     _check_browse(request)
@@ -217,17 +246,7 @@ def public_products(request: Request, q: str = "", category: str = "", offset: i
     if exact is not None:
         order = (exact.desc(), *order)
     page = query.order_by(*order).offset(offset).limit(limit).all()
-    fields = card_fields(db)
-    covers = PhotoRegistry(db).summaries([p.id for p in page])
-    items = []
-    for p in page:
-        item = shop_card.card(p, fields)
-        summary = covers.get(p.id)
-        item["ref"] = p.id
-        item["has_photo"] = bool(summary.cover_id) if summary is not None else _folder_photo(p) is not None
-        if summary is not None and summary.cover_id and summary.cover_credit:
-            item["photo_credit"] = summary.cover_credit          # «Фото: Open Food Facts, CC BY-SA» под фото
-        items.append(item)
+    items = list_items(db, page)
     after = offset + len(page)
     return {"total": total, "items": items, "next_offset": after if after < total else None}
 
@@ -265,3 +284,66 @@ def public_photo(ref: str, request: Request, db: Session = Depends(get_db)) -> R
         raise ApiError(404, "public_photo_not_found", "Фото нет")
     return Response(content=cached_thumbnail(source), media_type="image/jpeg",
                     headers={"Cache-Control": "public, max-age=600"})
+
+
+class EventIn(BaseModel):
+    kind: str = Field(max_length=16)
+    lang: str | None = Field(default=None, max_length=8)
+    visit: str | None = Field(default=None, max_length=24)
+    ref: str | None = Field(default=None, max_length=64)       # товар (карточка, рекомендация)
+    query: str | None = Field(default=None, max_length=200)    # текст поиска
+    source: str | None = Field(default=None, max_length=16)    # rec: similar | together
+
+
+CLIENT_KINDS = ("open", "list", "search", "card", "rec")      # фото и штрихкод на фото записывает сам /identify
+
+
+@router.post("/event", status_code=204)
+def public_event(body: EventIn, request: Request, db: Session = Depends(get_db)) -> Response:
+    """Действие покупателя на странице — для сводки владельцу и «с этим смотрят» (app/services/shop_events.py). Обезличено: без
+    адреса и устройства. Поиск: сколько нашлось, считает сервер тем же поиском, что список; набранный штрихкод — «штрихкод».
+    Ответ всегда 204: покупателю журнал не мешает ничем."""
+    from app.services import shop_events
+    from app.services.product_search import apply_search
+
+    _check_browse(request)
+    kind = body.kind if body.kind in CLIENT_KINDS else None
+    if kind is None:
+        return Response(status_code=204)
+    product_id, query, found, source = None, None, None, body.source
+    if kind in ("card", "rec"):
+        product = db.get(Product, body.ref) if body.ref else None
+        if product is None or product.status == PRODUCT_ARCHIVED:
+            return Response(status_code=204)
+        product_id = product.id
+    if kind == "search":
+        query = shop_events.clean_query(body.query)
+        if not query:
+            return Response(status_code=204)
+        q, _exact = apply_search(db, db.query(Product).filter(_active()), query, columns=(Product.name, Product.brand))
+        found = q.count()
+        if shop_events.BARCODE_RE.match(query):           # набрал штрихкод в поиске
+            kind, source = "barcode", "typed"
+    shop_events.record(db, kind, lang=body.lang, visit=body.visit, product_id=product_id, query=query, found=found,
+                       source=source)
+    return Response(status_code=204)
+
+
+@router.get("/related/{ref}")
+def public_related(ref: str, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Рекомендации на карточке: similar — похожие (по виду из индекса, затем той же категории), together — «с этим смотрят»
+    (по совместным просмотрам; пусто, пока данных мало). Плитки — как в списке товаров."""
+    from app.services import shop_recs
+
+    _check_browse(request)
+    product = db.get(Product, ref) if ref and len(ref) <= 64 else None
+    if product is None or product.status == PRODUCT_ARCHIVED:
+        raise ApiError(404, "public_product_not_found", "Товар не найден")
+
+    def tiles(ids: list[str]) -> list[dict]:
+        found = {p.id: p for p in db.query(Product).filter(Product.id.in_(ids), _active()).all()} if ids else {}
+        return list_items(db, [found[i] for i in ids if i in found])
+
+    together = shop_recs.together(db, product.id)
+    similar = [i for i in shop_recs.similar(db, product) if i not in together]
+    return {"similar": tiles(similar), "together": tiles(together)}

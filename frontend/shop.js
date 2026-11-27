@@ -30,6 +30,7 @@
   function toProduct(p) {
     if (!p) return null;
     var out = { name: p.name, brand: p.brand, category: p.category, details: p.details && typeof p.details === "object" ? p.details : {} };
+    if (typeof p.ref === "string" && p.ref) out.ref = p.ref;           // номер товара — для «похожих» (GET /public/related)
     if (Object.prototype.hasOwnProperty.call(p, "price")) out.expected_price = p.price; else out.hide_price = true;
     return out;
   }
@@ -96,6 +97,122 @@
     return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
   }
 
+  // --- общее для обеих страниц покупателя: номер вкладки, действия покупателя, рекомендации -----------------------------------
+
+  var VISIT_KEY = "uznat_visit";
+  var VISIT_RE = /^[A-Za-z0-9]{8,24}$/;
+  var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+  /** Случайный номер вкладки (sessionStorage: живёт, пока вкладка открыта; общий у «Узнать товар» и списка товаров). Ничего о
+      покупателе в нём нет — нужен только чтобы сказать «эти товары смотрели вместе». Нет хранилища — null. */
+  function visitId(win) {
+    try {
+      var v = win.sessionStorage.getItem(VISIT_KEY);
+      if (v && VISIT_RE.test(v)) return v;
+      var bytes = win.crypto && win.crypto.getRandomValues ? win.crypto.getRandomValues(new Uint8Array(16)) : null;
+      v = "";
+      for (var i = 0; i < 16; i++) v += ALPHABET.charAt((bytes ? bytes[i] : Math.floor(Math.random() * 256)) % ALPHABET.length);
+      win.sessionStorage.setItem(VISIT_KEY, v);
+      return v;
+    } catch (e) { return null; }
+  }
+
+  /** Тело события для POST /api/v1/public/event: только известные поля, пустые не отправляются. */
+  function eventBody(kind, extra, lang, visit) {
+    var body = { kind: kind };
+    if (lang) body.lang = lang;
+    if (visit) body.visit = visit;
+    extra = extra || {};
+    ["ref", "query", "source"].forEach(function (k) { if (extra[k]) body[k] = String(extra[k]).slice(0, k === "query" ? 100 : 64); });
+    return body;
+  }
+
+  /** Отправить действие покупателя (обезличено). Ошибка сети — молча: покупателю журнал не мешает. */
+  function track(win, kind, extra) {
+    try {
+      var lang = win.I18N && win.I18N.getLang ? win.I18N.getLang() : null;
+      var p = win.fetch("/api/v1/public/event", { method: "POST", body: JSON.stringify(eventBody(kind, extra, lang, visitId(win))),
+        headers: { "Content-Type": "application/json" }, credentials: "omit", keepalive: true });
+      if (p && p.catch) p.catch(function () { /* без журнала */ });
+    } catch (e) { /* без журнала */ }
+  }
+
+  function photoUrl(ref) { return "/api/v1/public/photo/" + encodeURIComponent(String(ref || "")); }
+
+  /** Плитка товара (список товаров и рекомендации): фото, бренд, название, цена. Только textContent и атрибуты. */
+  function tile(doc, item, t, Ticket, onClick) {
+    var el = function (tag, cls, text) {
+      var n = doc.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined && text !== null) n.textContent = String(text);
+      return n;
+    };
+    var li = el("li", "");
+    var b = el("button", "shoplist__item");
+    b.setAttribute("type", "button");
+    var pic = el("span", "shoplist__pic");
+    if (item.has_photo && item.ref) {
+      var img = doc.createElement("img");
+      img.setAttribute("src", photoUrl(item.ref));
+      img.setAttribute("alt", "");
+      img.setAttribute("loading", "lazy");
+      img.setAttribute("decoding", "async");
+      img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); });
+      pic.appendChild(img);
+    }
+    b.appendChild(pic);
+    var text = el("span", "shoplist__text");
+    if (item.brand) text.appendChild(el("span", "shoplist__brand", item.brand));
+    text.appendChild(el("span", "shoplist__name", item.name));
+    if (Object.prototype.hasOwnProperty.call(item, "price")) {
+      var price = Ticket.formatPrice(item.price);
+      // Нет цены — на плитке ничего не пишем (редизайн 2026-11-15: «Цена не указана» на каждой плитке только мешала искать товар).
+      if (price) text.appendChild(el("span", "shoplist__price", price + " " + t("ticket.price_unit")));
+    }
+    b.appendChild(text);
+    b.addEventListener("click", function () { onClick(item, b); });
+    li.appendChild(b);
+    return li;
+  }
+
+  /** Ответ GET /public/related -> {similar: [...], together: [...]} (только плитки с названием и номером). */
+  function parseRelated(body) {
+    var ok = function (list) {
+      return Array.isArray(list) ? list.filter(function (x) { return x && typeof x.name === "string" && typeof x.ref === "string"; }) : [];
+    };
+    return { similar: ok(body && body.similar), together: ok(body && body.together) };
+  }
+
+  /** Рекомендации под карточкой: «С этим смотрят» (когда данных хватает) и «Похожие товары». onPick(item, source). */
+  function renderRelated(doc, host, related, t, Ticket, onPick) {
+    while (host.firstChild) host.removeChild(host.firstChild);
+    var shown = false;
+    [["together", "shop.recs_together"], ["similar", "shop.recs_similar"]].forEach(function (group) {
+      var items = related && related[group[0]] || [];
+      if (!items.length) return;
+      shown = true;
+      var title = doc.createElement("h2");
+      title.className = "recs__title";
+      title.textContent = t(group[1]);
+      host.appendChild(title);
+      var list = doc.createElement("ul");
+      list.className = "recs__grid";
+      list.setAttribute("role", "list");
+      items.forEach(function (item) { list.appendChild(tile(doc, item, t, Ticket, function (it) { onPick(it, group[0]); })); });
+      host.appendChild(list);
+    });
+    host.hidden = !shown;
+    return shown;
+  }
+
+  /** Загрузить рекомендации для товара ref. seq — чтобы ответ на устаревший запрос не рисовался. */
+  function loadRelated(win, ref) {
+    if (!ref) return Promise.resolve({ similar: [], together: [] });
+    return win.fetch("/api/v1/public/related/" + encodeURIComponent(ref), { credentials: "omit" })
+      .then(function (res) { return res.ok ? res.json().catch(function () { return null; }) : null; })
+      .then(parseRelated, function () { return parseRelated(null); });
+  }
+
   function start(win) {
     var doc = win.document, I18N = win.I18N, Ticket = win.Ticket, Icons = win.Icons;
     var $ = function (id) { return doc.getElementById(id); };
@@ -103,16 +220,48 @@
       var mapped = CUSTOMER_TEXT[key];
       return I18N.t(mapped && I18N.has(mapped) ? mapped : key, params);
     };
-    var state = { view: { state: "idle" }, busy: false, previewUrl: null, lastFile: null };
+    var state = { view: { state: "idle" }, busy: false, previewUrl: null, lastFile: null, recsFor: null, related: null };
+
+    // Рекомендации под карточкой узнанного товара: «с этим смотрят» и «похожие» (GET /api/v1/public/related).
+    function drawRecs() {
+      var host = $("recsHost");
+      if (!host) return;
+      var product = state.view && state.view.state === "matched" ? state.view.product : null;
+      if (!product || !product.ref || state.recsFor !== product.ref || !state.related) { host.hidden = true; return; }
+      renderRelated(doc, host, state.related, t, Ticket, function (item, source) {
+        track(win, "rec", { ref: item.ref, source: source });
+        showProduct(toProduct(item));
+        var box = $("ticketHost");
+        if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+    function loadRecs() {
+      var product = state.view && state.view.state === "matched" ? state.view.product : null;
+      var ref = product && product.ref;
+      if (!ref || state.recsFor === ref) { drawRecs(); return Promise.resolve(); }
+      state.recsFor = ref; state.related = null;
+      drawRecs();
+      return loadRelated(win, ref).then(function (related) {
+        if (state.recsFor !== ref) return;
+        state.related = related;
+        drawRecs();
+      });
+    }
+    function showProduct(product) {
+      state.view = { state: "matched", product: product };
+      draw();
+      return loadRecs();
+    }
 
     function draw() {
       Ticket.render(doc, $("ticketHost"), localize(state.view, t), {
         t: t, icons: Icons, maxSpecs: MAX_SPECS,
-        onPick: function (c) { state.view = { state: "matched", product: c }; draw(); },
+        onPick: function (c) { if (c && c.ref) track(win, "card", { ref: c.ref }); showProduct(c); },
         onRetry: function () { $("cameraInput").click(); },
         onPhoto: function () { $("cameraInput").click(); },
         onWrong: function () { state.view = { state: "unknown" }; draw(); },
       });
+      drawRecs();
     }
 
     function showPreview(file) {
@@ -151,13 +300,15 @@
       return shrink(file).then(function (blob) {
         if (blob.size > MAX_SEND_BYTES) { fail({ key: "shop.err_too_large" }); return; }
         var lang = I18N.getLang ? I18N.getLang() : "ru";
-        return win.fetch("/api/v1/public/identify?lang=" + encodeURIComponent(lang), {
+        var visit = visitId(win);
+        return win.fetch("/api/v1/public/identify?lang=" + encodeURIComponent(lang) + (visit ? "&visit=" + visit : ""), {
           method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" }, credentials: "omit", cache: "no-store",
         }).then(function (res) {
           return res.json().catch(function () { return null; }).then(function (body) {
             if (!res.ok) { fail(errorKey(res.status, body)); return; }
             state.view = toView(body);
             draw();
+            return loadRecs();
           });
         }, function () { fail(errorKey(0, null)); });
       }).then(function () { state.busy = false; }, function () { state.busy = false; fail(errorKey(0, null)); });
@@ -175,6 +326,7 @@
     I18N.mountSwitcher($("langHost"));
     I18N.apply();
     I18N.onChange(function () { draw(); });
+    track(win, "open");
     $("cameraInput").addEventListener("change", function () { onChosen($("cameraInput")); });
     $("fileInput").addEventListener("change", function () { onChosen($("fileInput")); });
     draw();
@@ -184,11 +336,13 @@
         if (info && info.name) { $("storeName").textContent = info.name; $("storeName").hidden = false; }
       }, function () { /* без названия магазина страница работает так же */ });
 
-    return { send: send, state: state, draw: draw };
+    return { send: send, state: state, draw: draw, showProduct: showProduct };
   }
 
   var api = { start: start, helpers: { toView: toView, toProduct: toProduct, withFields: withFields, localize: localize,
-                                        errorKey: errorKey, fitSize: fitSize, CUSTOMER_TEXT: CUSTOMER_TEXT, MAX_SPECS: MAX_SPECS } };
+                                        errorKey: errorKey, fitSize: fitSize, CUSTOMER_TEXT: CUSTOMER_TEXT, MAX_SPECS: MAX_SPECS,
+                                        visitId: visitId, eventBody: eventBody, track: track, photoUrl: photoUrl, tile: tile,
+                                        parseRelated: parseRelated, renderRelated: renderRelated, loadRelated: loadRelated } };
   root.Shop = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

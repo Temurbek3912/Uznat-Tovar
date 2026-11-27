@@ -468,3 +468,22 @@ class ScanEventORM(Base):
     product_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     guess_name: Mapped[str | None] = mapped_column(String(120), nullable=True)   # not_in_catalog: как программа назвала товар
     guess_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)    # not_in_catalog: вид товара (drink, …)
+
+
+class ShopEventORM(Base):
+    """Одно действие покупателя на странице «Узнать товар» (задание владельца 2026-11-27): открыл страницу, снял фото, штрихкод,
+    открыл список, искал, открыл карточку, нажал рекомендацию. Обезличено: ни адреса, ни устройства, ни фото. visit — случайный
+    номер вкладки браузера (живёт, пока вкладка открыта; нужен только «с этим смотрят»). Строки старше 90 дней удаляются сами
+    (app/services/shop_events.py). Миграция 0011."""
+
+    __tablename__ = "shop_events"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    kind: Mapped[str] = mapped_column(String(16))                       # open | list | photo | barcode | search | card | rec
+    lang: Mapped[str | None] = mapped_column(String(8), nullable=True)  # ru | uz | uz-Cyrl | en
+    visit: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    product_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    query: Mapped[str | None] = mapped_column(String(60), nullable=True)   # search: текст поиска; barcode: набранный код
+    found: Mapped[int | None] = mapped_column(Integer, nullable=True)      # search/barcode/photo: сколько нашлось (0 — ничего)
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # barcode: photo|typed; rec: similar|together

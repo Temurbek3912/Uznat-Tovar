@@ -152,8 +152,8 @@ def test_known_barcode_gives_only_public_fields_without_login_over_plain_http(en
     body = resp.json()
     assert body == {"status": "matched", "by": "barcode", "candidates": [],
                     "product": {"name": "Кола 0,5 л", "brand": "Coca-Cola", "category": "Напитки", "price": 9900.0,
-                                "details": {}}}
-    for secret in (env.cola, "COLA", "internal-ref", EAN, "score"):
+                                "details": {}, "ref": env.cola}}           # ref — номер товара, как в списке: для «похожих»
+    for secret in ("COLA", "internal-ref", EAN, "score"):
         assert secret not in resp.text
     assert env.queued == []                                            # штрихкод — без очереди и без модели
 
@@ -201,7 +201,8 @@ def test_uncertain_shows_public_candidates_and_unknown_or_demo_say_not_found(env
                             "demo_mode": False}
     body = identify(env).json()
     assert body["status"] == "uncertain" and [c["name"] for c in body["candidates"]] == ["Кола 0,5 л", "Фанта 0,5 л"]
-    assert all(set(c) == {"name", "brand", "category", "price", "details"} for c in body["candidates"])
+    assert all(set(c) == {"name", "brand", "category", "price", "details", "ref"} for c in body["candidates"])
+    assert [c["ref"] for c in body["candidates"]] == [env.cola, env.fanta]        # номер товара — для «похожих»
     env.answer = {"status": "unknown", "product": None, "candidates": [{"id": "x"}], "demo_mode": False}
     assert identify(env).json() == {"status": "unknown", "by": None, "product": None, "candidates": []}
     env.answer = {"status": "empty_catalog", "product": None, "candidates": [], "demo_mode": False}
@@ -344,6 +345,7 @@ def test_card_shows_only_the_fields_the_shop_enabled_and_never_expiry(env):
     assert item["details"] == {"country": "Узбекистан", "in_stock": True}
     assert "price" not in item and "9900" not in str(item)                                    # цену магазин не показывает
     card = identify(env, barcode_jpeg()).json()["product"]
+    assert card.pop("ref") == env.cola
     assert card == {"name": "Кола 0,5 л", "brand": "Coca-Cola", "category": "Напитки",
                     "details": {"country": "Узбекистан", "in_stock": True}}
     assert "вода, сахар" not in str(card) and "expiry" not in str(card)

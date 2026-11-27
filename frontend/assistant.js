@@ -17,7 +17,7 @@
   var MAX_SENT = 8;            // реплик уходит на сервер (сервер всё равно возьмёт не больше)
   var QUESTION_RESERVE = 100;  // символов памяти оставить новому вопросу (обычный вопрос короче)
   var BUSY_POLL_MS = 30000;    // как часто узнавать, заняты ли покупатели распознаванием
-  var EXAMPLES = ["assistant.example_scans", "assistant.example_photo", "assistant.example_dupes", "assistant.example_price", "assistant.example_theme"];
+  var EXAMPLES = ["assistant.example_scans", "assistant.example_shoppers", "assistant.example_photo", "assistant.example_dupes", "assistant.example_price", "assistant.example_theme"];
   var CARD_STATES = ["ask", "working", "done", "cancelled", "undone", "error"];
   var KINDS = ["update", "status", "add", "bulk"];
   var BULK_CHANGES = ["price_percent", "price_add", "price_set", "category", "brand", "in_stock", "archive", "restore", "price_list"];
@@ -31,10 +31,15 @@
   // Подсказки сверху страницы (GET /assistant/hints, документ 16, §10.11): код -> готовый вопрос помощнику (кнопка «Спросить»).
   var HINT_ASK = { no_photo: "assistant.hint_ask.no_photo", no_price: "assistant.example_price",
                    no_barcode: "assistant.hint_ask.no_barcode", same_name: "assistant.example_dupes",
-                   weak: "assistant.example_scans", missing: "assistant.example_scans" };
+                   weak: "assistant.example_scans", missing: "assistant.example_scans",
+                   searched_missing: "assistant.example_shoppers", viewed_needs: "assistant.example_shoppers" };
   // «Открыть товары» у подсказки: сразу с фильтром «без …» на странице «Товары» (products.html?missing=…); у остальных — весь список.
   var HINT_OPEN = { no_photo: "photo", no_price: "price", no_barcode: "barcode" };
-  var HINT_CODES = ["empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing"];
+  var HINT_CODES = ["empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing", "searched_missing", "viewed_needs"];
+  var SHOPPER_TIPS = ["no_photo", "no_price"];
+  var SHOP_KINDS = ["photo", "barcode", "card", "rec"];
+  // Названия языков страницы покупателя — самоназвания, одинаковые на любом языке программы.
+  var LANG_NAMES = { ru: "Русский", uz: "Oʻzbekcha", "uz-Cyrl": "Ўзбекча", en: "English" };
   // Тексты, которые пишет сама страница (а не модель), хранятся ключом: после смены языка они переводятся, а модель видит
   // их на языке нового вопроса (на прежнем языке она и сама отвечала не на том).
   var SAY_KEYS = ["assistant.list_reply", "assistant.proposal_default", "assistant.ui_default", "assistant.proposal_not_made",
@@ -266,6 +271,58 @@
     return out;
   }
 
+  /** Сводка «Что делают покупатели» (GET /assistant/shoppers) -> строки на языке страницы. Считает программа, модель не нужна.
+      Возвращает {line, langs, groups: [{title, rows: [текст], more, tip}], notes: []}. */
+  function shopperSummary(rep, t) {
+    var out = { line: "", langs: "", groups: [], notes: [] };
+    if (!isObj(rep)) return out;
+    if (!rep.started) { out.notes.push(t("assistant.shoppers_not_started")); return out; }
+    var k = isObj(rep.kinds) ? rep.kinds : {}, visits = num(rep.visits);
+    var any = visits + num(rep.searches) + SHOP_KINDS.reduce(function (sum, x) { return sum + num(k[x]); }, 0);
+    if (!any) { out.notes.push(t("assistant.shoppers_none")); return out; }
+    out.line = t("assistant.shoppers_line", { days: num(rep.days), visits: visits, photos: num(k.photo), barcodes: num(k.barcode),
+                                              searches: num(rep.searches), cards: num(k.card), recs: num(k.rec) });
+    var langs = isObj(rep.langs) ? rep.langs : {};
+    var parts = Object.keys(LANG_NAMES).filter(function (c) { return num(langs[c]) > 0; })
+      .map(function (c) { return LANG_NAMES[c] + " — " + num(langs[c]); });
+    if (parts.length) out.langs = t("assistant.shoppers_langs", { list: parts.join(", ") });
+    var more = function (shown, total) { return total > shown ? t("assistant.scans_more", { shown: shown, total: total }) : ""; };
+    var list = function (x) { return Array.isArray(x) ? x.filter(isObj) : []; };
+    var missing = list(rep.not_found);
+    if (missing.length) {
+      out.groups.push({ title: t("assistant.shoppers_not_found", { n: Math.max(num(rep.not_found_total), missing.length) }),
+        more: more(missing.length, num(rep.not_found_total)), tip: t("assistant.shoppers_not_found_tip"),
+        rows: missing.map(function (m) { return t("assistant.shoppers_not_found_row", { query: String(m.query || ""), times: num(m.times) }); }) });
+    }
+    var needs = list(rep.needs);
+    if (needs.length) {
+      out.groups.push({ title: t("assistant.shoppers_needs", { n: Math.max(num(rep.needs_total), needs.length) }),
+        more: more(needs.length, num(rep.needs_total)), tip: "",
+        rows: needs.map(function (n) {
+          var tips = (Array.isArray(n.tips) ? n.tips : []).filter(function (x) { return SHOPPER_TIPS.indexOf(x) !== -1; })
+            .map(function (x) { return t("assistant.shopper_tip." + x); });
+          return t("assistant.shoppers_viewed_row", { name: String(n.name || ""), sku: String(n.sku || ""), views: num(n.views) }) +
+            (tips.length ? " — " + tips.join("; ") : "");
+        }) });
+    }
+    var searched = list(rep.searched);
+    if (searched.length) {
+      out.groups.push({ title: t("assistant.shoppers_searched"), more: "", tip: "",
+        rows: searched.map(function (m) {
+          return t("assistant.shoppers_searched_row", { query: String(m.query || ""), times: num(m.times), found: num(m.found) });
+        }) });
+    }
+    var viewed = list(rep.viewed);
+    if (viewed.length) {
+      out.groups.push({ title: t("assistant.shoppers_viewed"), more: "", tip: "",
+        rows: viewed.map(function (v) {
+          return t("assistant.shoppers_viewed_row", { name: String(v.name || ""), sku: String(v.sku || ""), views: num(v.views) });
+        }) });
+    }
+    out.notes.push(t("assistant.shoppers_recognition"));
+    return out;
+  }
+
   /** Подсказки (GET /assistant/hints) -> строки на языке страницы. Считает программа, модель не нужна; помощник ничего не меняет.
       canAsk — есть ли модель (тогда у подсказки кнопка с готовым вопросом). Возвращает {rows: [{code, text, names, ask}], none}:
       names — «Fanta», «Sprite» и ещё 3 (или ""); ask — ключ вопроса или ""; open — адрес «Товаров» (с фильтром «без …», если он есть); none — текст «подсказок нет» или "". */
@@ -294,6 +351,7 @@
     var customersBusy = false, pollTimer = null;
     var scanRep = null, scanFailed = false, scanDays = 30;
     var hintRep = null, canAsk = false;
+    var shopRep = null, shopFailed = false;
 
     function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
     function setHidden(el, hidden) { if (hidden) el.setAttribute("hidden", ""); else el.removeAttribute("hidden"); }
@@ -343,6 +401,38 @@
       sum.notes.forEach(function (n) { host.appendChild(el("p", "", n)); });
     }
 
+    function renderShoppers() {
+      var host = $("shopBody");
+      if (!host) return;
+      clear(host);
+      if (shopFailed) { host.appendChild(el("p", "scan-summary__tip", t("assistant.shoppers_error"))); return; }
+      if (!shopRep) return;
+      var sum = shopperSummary(shopRep, t);
+      if (sum.line) host.appendChild(el("p", "", sum.line));
+      if (sum.langs) host.appendChild(el("p", "", sum.langs));
+      sum.groups.forEach(function (group) {
+        host.appendChild(el("p", "scan-summary__group", group.title));
+        var list = el("ul", "scan-summary__list");
+        group.rows.forEach(function (row) { list.appendChild(el("li", "", row)); });
+        host.appendChild(list);
+        if (group.more) host.appendChild(el("p", "scan-summary__tip", group.more));
+        if (group.tip) host.appendChild(el("p", "scan-summary__tip", group.tip));
+      });
+      sum.notes.forEach(function (n) { host.appendChild(el("p", "scan-summary__tip", n)); });
+    }
+
+    function loadShoppers() {
+      if (!$("shoppers")) return Promise.resolve();
+      return Promise.resolve().then(function () {
+        return win.fetch(auth.apiBase() + "/api/v1/assistant/shoppers?days=" + scanDays, { headers: auth.authHeaders() });
+      }).then(function (res) {
+        if (res.status === 403) { setHidden($("shoppers"), true); return; }
+        if (!res.ok) { shopFailed = true; return; }
+        setHidden($("shoppers"), false);
+        return res.json().then(function (data) { shopRep = data; shopFailed = false; });
+      }, function () { shopFailed = true; }).then(renderShoppers);
+    }
+
     function loadScans() {
       return Promise.resolve().then(function () {
         return win.fetch(auth.apiBase() + "/api/v1/assistant/scans?days=" + scanDays, { headers: auth.authHeaders() });
@@ -360,7 +450,7 @@
       } catch (e) { /* по умолчанию 30 дней */ }
       setHidden($("scans"), false);
       renderScans();
-      return loadScans();
+      return Promise.all([loadScans(), loadShoppers()]);
     }
 
     // --- подсказки по своей инициативе (сверху страницы; считает программа, ничего не меняет) ---------------------------------
@@ -699,13 +789,14 @@
     I18N.mountSwitcher($("langHost"));
     I18N.apply();
     relabel();
-    I18N.onChange(function () { relabel(); render(); renderScans(); renderHints(); });
+    I18N.onChange(function () { relabel(); render(); renderScans(); renderShoppers(); renderHints(); });
     $("scanDays").addEventListener("change", function () {
       var d = parseInt($("scanDays").value, 10);
       if (SCAN_DAYS.indexOf(d) === -1) return;
       scanDays = d;
       try { win.localStorage.setItem(SCAN_DAYS_KEY, String(d)); } catch (e) { /* без запоминания */ }
       loadScans();
+      loadShoppers();
     });
     $("themeBtn").addEventListener("click", function () { Theme.next(); relabel(); });
     $("form").addEventListener("submit", function (e) { e.preventDefault(); send(); });
@@ -721,7 +812,7 @@
     return { ready: init(), send: send, poll: poll, stop: function () { if (pollTimer) win.clearInterval(pollTimer); } };
   }
 
-  return { start: start, scanSummary: scanSummary, hintList: hintList, cleanLog: cleanLog, toSend: toSend, memory: memory, describe: describe,
+  return { start: start, scanSummary: scanSummary, shopperSummary: shopperSummary, hintList: hintList, cleanLog: cleanLog, toSend: toSend, memory: memory, describe: describe,
            describeBulk: describeBulk, fmtValue: fmtValue, newItems: newItems, addAction: addAction, cleanCard: cleanCard,
            sayText: sayText,
            QUESTION_RESERVE: QUESTION_RESERVE, STORE_KEY: STORE_KEY };

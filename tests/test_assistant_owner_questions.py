@@ -210,3 +210,35 @@ def test_a_missing_product_is_answered_as_not_found(Shop):
     reply = _ask(Shop, model, "Sprite bormi?", "uz")
     assert reply.text == "Sprite topilmadi." and len(model.calls) == 2
     assert model.calls[1][1]["response_format"]["json_schema"]["schema"]["properties"]["tool"]["enum"] == [""]
+
+
+def test_latin_name_written_in_cyrillic_is_found(Shop):
+    """«Принглс неча пул?»: «Принглс» (pringls — гласная пропущена) — это «Pringles»; «лейс» (leys) — «Lay's» (2026-11-28)."""
+    from app.services import assistant_tools as T  # noqa: PLC0415
+    with Shop() as db:
+        for query, sku in (("Принглс", "PRING"), ("Принглса", "PRING"), ("лейс", "LAYS"), ("Лейз", "LAYS"),
+                           ("Сникерс", "SNICK")):
+            out = T.find_products(db, {"query": query})
+            assert [i["sku"] for i in out["items"]] == [sku], query
+
+
+def test_price_list_with_cyrillic_latin_names(Shop):
+    """«сникерсу 7500, лейс 12500» — одна карточка на оба товара, лейс не теряется."""
+    reply = _ask(Shop, FakeModel(), "сникерсу 7500, лейс 12500")
+    rows = {r["sku"]: r["after"] for r in reply.proposal["rows"]}
+    assert rows == {"SNICK": 7500, "LAYS": 12500} and not reply.proposal["new"] and not reply.proposal["errors"]
+
+
+def test_sound_match_does_not_join_different_words():
+    from app.services import price_list as P  # noqa: PLC0415
+    assert P._same_word("pringls", "pringles") and P._same_word("leys", "lays") and P._same_word("leyz", "lays")
+    for a, b in (("chips", "chups"), ("pepsi", "popsa"), ("les", "lays"), ("chay", "che"),
+                 ("fanta", "fenta"), ("snikers", "snakers")):
+        assert not P._same_word(a, b), (a, b)
+
+
+def test_a_price_line_that_is_not_found_is_shown_not_lost(Shop):
+    """Товара из строки нет в каталоге — карточка всё равно называет его («Нет в каталоге: бонаква», кнопка «Добавить с фото»)."""
+    reply = _ask(Shop, FakeModel(), "сникерсу 7500, бонаква 12500")
+    assert [r["sku"] for r in reply.proposal["rows"]] == ["SNICK"]
+    assert [n["name"] for n in reply.proposal["new"]] == ["бонаква"] and reply.proposal["new"][0]["price"] == 12500

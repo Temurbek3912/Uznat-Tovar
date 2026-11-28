@@ -162,14 +162,46 @@ def _stem(word: str) -> str:
     return word
 
 
+# --- латинское название русскими буквами: «Принглс» = Pringles, «лейс» = Lay's (2026-11-28) --------------------------------------
+# Русскими буквами латинское название пишут, как слышат: гласную, которую не произносят, пропускают («Принглс» → pringls при
+# «pringles»), «ay» пишут как «ей» («лейс» → leys при «lays»), конечную «s» — как «з» («Лейз»). Поэтому слова сравниваются ещё и по
+# звучанию (_voice): «ay/ey/ai/ei» → «ei», конечная «z» → «s»; и слова одинаковы, если после этого совпали целиком или отличаются
+# одной ПРОПУЩЕННОЙ гласной, а согласные — те же и в том же порядке (_close). Пропуск — только
+# у слов от 5 букв (короткие — целиком); ДРУГАЯ гласная — другое слово («chips» ≠ «chups»). Основа слова (_stem) — как раньше.
+_VOWELS = "aeiouy"
+MIN_CLOSE = 5
+
+
+def _voice(word: str) -> str:
+    value = re.sub(r"[ae][yij]", "ei", _sound(word))
+    return re.sub(r"(.)\1+", r"\1", value[:-1] + "s" if value.endswith("z") else value)
+
+
+def _close(w: str, p: str) -> bool:
+    """Одинаковое звучание: совпали после _voice, или (от 5 букв) в одном пропущена одна гласная."""
+    w, p = _voice(w), _voice(p)
+    if w == p:
+        return len(w) >= MIN_STEM
+    if min(len(w), len(p)) < MIN_CLOSE or w[0] != p[0] or abs(len(w) - len(p)) > 1:
+        return False
+    if [c for c in w if c not in _VOWELS] != [c for c in p if c not in _VOWELS]:
+        return False
+    if len(w) == len(p):                                     # другая гласная — другое слово: «chips» ≠ «chups»
+        return False
+    short, long_ = sorted((w, p), key=len)                   # одна гласная пропущена: «pringls» / «pringles»
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)) if long_[i] in _VOWELS)
+
+
 def _same_word(word: str, product_word: str) -> bool:
-    """Слово владельца в падеже (или с узбекским суффиксом) — то же слово названия."""
+    """Слово владельца в падеже (или с узбекским суффиксом) — то же слово названия; или то же по звучанию (_close)."""
     w, p = _sound(word), _sound(product_word)
     if len(w) < MIN_STEM or len(p) < MIN_STEM:
         return False
     if w.startswith(p) and w[len(p):] in _WORD_SUFFIXES:
         return True
-    return _stem(w) == _stem(p) and len(_stem(w)) >= MIN_STEM
+    if _stem(w) == _stem(p) and len(_stem(w)) >= MIN_STEM:
+        return True
+    return _close(w, p) or _close(_stem(w), _stem(p))          # «Принглса», «лейса» — звучание основы
 
 
 def _fits_stem(words: list[str], product_words: list[str]) -> bool:

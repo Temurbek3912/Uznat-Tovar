@@ -2,7 +2,7 @@
 Celery worker: снимает тяжёлую ML-обработку с HTTP-запроса и выполняет её асинхронно. Три задачи:
 добавление товара в каталог, добавление фотографий к товару и распознавание товара по фото.
 
-Инициализация ML-компонентов (детектор/эмбеддер/матчер) происходит один
+Инициализация ML-компонентов (эмбеддер/матчер) происходит один
 раз на процесс воркера через `@worker_process_init` — а не при каждом
 вызове задачи, иначе каждая обработка заново грузила бы веса модели
 в память/GPU, что убило бы всю латентность.
@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings, resolve_project_path
 from app.db.models import PRODUCT_ARCHIVED, Product
 from app.db.session import SessionLocal
-from app.pipeline.detector import ProductDetector
 from app.pipeline.embedder import ImageEmbedder
 from app.pipeline.imageio import load_rgb
 from app.pipeline.matcher import (IndexIntegrityError, ProductMatcher, index_size, open_catalog_index, refresh_index_if_changed,
@@ -60,7 +59,6 @@ else:
     celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1)
 
 # Заполняется в _init_ml_components() один раз на процесс воркера.
-_detector: ProductDetector | None = None
 _embedder: ImageEmbedder | None = None
 _matcher: ProductMatcher | None = None
 _face_blurrer: FaceBlurrer | None = None
@@ -72,8 +70,8 @@ REINIT_INTERVAL_SECONDS = 60.0      # повторная попытка подн
 
 
 def _apply_runtime(rt: ml_runtime.MLRuntime) -> None:
-    global _detector, _embedder, _matcher, _face_blurrer
-    _detector, _embedder, _matcher = rt.detector, rt.embedder, rt.matcher
+    global _embedder, _matcher, _face_blurrer
+    _embedder, _matcher = rt.embedder, rt.matcher
     _face_blurrer = rt.face_blurrer
 
 
@@ -91,8 +89,8 @@ def _is_foreign_sender(sender) -> bool:
 
 @worker_init.connect
 def _preflight_worker(**kwargs) -> None:
-    """Главный процесс воркера, ДО пула: если деталь, без которой система не работает, неисправна (OpenCV без CascadeClassifier,
-    нет файла весов детектора) — воркер не должен объявлять «ready». SystemExit — BaseException: Celery при рассылке сигнала
+    """Главный процесс воркера, ДО пула: если деталь, без которой система не работает, неисправна (OpenCV без
+    CascadeClassifier) — воркер не должен объявлять «ready». SystemExit — BaseException: Celery при рассылке сигнала
     перехватывает только Exception («Signal handler raised» и работа дальше), поэтому запуск здесь действительно прервётся."""
     global _foreign_worker
     _foreign_worker = _is_foreign_sender(kwargs.get("sender"))

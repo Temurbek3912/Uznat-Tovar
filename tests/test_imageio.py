@@ -133,5 +133,5 @@ def test_crop_box_rounds_clamps_and_returns_empty_for_inverted_or_outside_boxes(
 
 def test_evaluation_uses_the_shared_crop_function():
     # Конвейер аудита (app/pipeline/pipeline.py) удалён вместе с аудитом полок. Оценка точности по-прежнему режет товар общей
-    # crop_box; когда распознавание станет YOLO -> crop -> DINOv2, identify должен резать ТЕМ ЖЕ crop_box (тест добавится там).
+    # crop_box; если распознавание начнёт резать кадр, оно должно делать это ТЕМ ЖЕ crop_box.
     assert "crop_box(rgb, x1, y1, x2, y2)" in (ROOT / "ml" / "evaluate_matching.py").read_text(encoding="utf-8")

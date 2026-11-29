@@ -563,7 +563,6 @@
     "admin.setting.auth_max_failed_logins_per_ip": "Неудачных входов на IP до блокировки",
     "admin.setting.auth_lockout_window_minutes": "Окно блокировки входа, мин",
     "admin.setting.media_root": "Папка фото",
-    "admin.setting.detector_confidence": "Порог уверенности детектора",
     "admin.setting.matcher_margin": "Запас различимости матчера",
     "login.code": "Код из приложения",
     "login.code_prompt": "Пароль верный. Введите 6 цифр из приложения-аутентификатора на телефоне.",

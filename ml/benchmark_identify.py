@@ -25,7 +25,7 @@
 ``NumpyCatalogIndex`` и ``rank_products`` из приложения. Поэтому цифры соответствуют поведению системы.
 
 Конфигурации в режиме ``photos`` (§5.3, §6.1): DINOv2-base целым кадром (как сейчас), с центральным кропом, с дополнением до
-квадрата; DINOv2-small; SigLIP 2 (только визуальная часть); кроп по детектору YOLO — если есть веса. Модель, которой нет в среде
+квадрата; DINOv2-small; SigLIP 2 (только визуальная часть). Модель, которой нет в среде
 (не установлены библиотеки или не скачаны веса), пропускается с пометкой в отчёте. Скачивание весов — только с ``--allow-download``.
 """
 from __future__ import annotations
@@ -450,7 +450,7 @@ class ModelConfig:
     name: str
     title: str
     model: str                           # ключ модели в MODELS
-    transform: str                       # "full" | "center" | "pad" | "yolo"
+    transform: str                       # "full" | "center" | "pad"
 
 
 MODELS = {
@@ -466,7 +466,6 @@ PHOTO_CONFIGS = (
     ModelConfig("dinov2-base/pad", "DINOv2-base, дополнение до квадрата (края не теряются)", "dinov2-base", "pad"),
     ModelConfig("dinov2-small/full", "DINOv2-small, целый кадр", "dinov2-small", "full"),
     ModelConfig("siglip2-base/full", "SigLIP 2 base, только визуальная часть, целый кадр", "siglip2-base", "full"),
-    ModelConfig("dinov2-base/yolo", "DINOv2-base, кроп по детектору YOLO (одна рамка; иначе целый кадр)", "dinov2-base", "yolo"),
 )
 
 
@@ -495,15 +494,6 @@ def model_availability(key: str, allow_download: bool) -> str | None:
     local = PROJECT_ROOT / LOCAL_WEIGHTS.get(key, "-")
     if not allow_download and not local.is_dir() and not _hub_cached(repo):
         return f"веса {repo} не скачаны (запустите с --allow-download, нужен интернет, около 0,1–1 ГБ)"
-    return None
-
-
-def detector_availability(weights: Path) -> str | None:
-    if not weights.is_file():
-        return f"нет файла весов детектора {weights.relative_to(PROJECT_ROOT) if weights.is_relative_to(PROJECT_ROOT) else weights}"
-    missing = _missing_libs(("ultralytics", "torch"))
-    if missing:
-        return f"не установлены библиотеки: {', '.join(missing)}"
     return None
 
 
@@ -555,35 +545,6 @@ def _load_embedder(key: str, device: str):
     return HFVisionEmbedder(repo, kind, device)
 
 
-@dataclass
-class YoloCropper:
-    """Кроп по детектору: ровно одна рамка — кроп; ноль или несколько — целый кадр (выбирать рамку сами не будем, §3.2)."""
-    detector: object
-    single: int = 0
-    none: int = 0
-    several: int = 0
-
-    def __call__(self, image: np.ndarray) -> np.ndarray:
-        from app.pipeline.imageio import crop_box
-
-        boxes = self.detector.detect(image)
-        if len(boxes) == 1:
-            self.single += 1
-            b = boxes[0].bbox
-            crop = crop_box(image, b.x1, b.y1, b.x2, b.y2)
-            return crop if crop.size else image
-        if boxes:
-            self.several += 1
-        else:
-            self.none += 1
-        return image
-
-    def note(self) -> str:
-        total = self.single + self.none + self.several
-        return (f"детектор: одна рамка на {self.single} из {total} кадров, нет рамки — {self.none}, несколько — {self.several} "
-                f"(в двух последних случаях взят целый кадр)")
-
-
 def embed_items(items: Sequence[Item], root: Path, embed: Callable[[list[np.ndarray]], np.ndarray],
                 transform: Callable[[np.ndarray], np.ndarray], batch: int = 16) -> tuple[np.ndarray, float, list[str]]:
     """Векторы фото (порядок как у ``items``), среднее время на фото (мс) и список нечитаемых файлов (их вектор — нулевой)."""
@@ -616,11 +577,10 @@ def embed_items(items: Sequence[Item], root: Path, embed: Callable[[list[np.ndar
 
 def run_photos(root: Path, configs: Sequence[ModelConfig] = PHOTO_CONFIGS, gallery_session: str | None = None,
                tune_sessions: Sequence[str] = (), allow_download: bool = False, device: str = "cuda",
-               detector_weights: Path | None = None, rounds: int = 1000, seed: int = 0,
+               rounds: int = 1000, seed: int = 0,
                loader: Callable[[str, str], object] | None = None,
-               availability: Callable[[str], str | None] | None = None,
-               detector_loader: Callable[[Path], object] | None = None) -> tuple[Split, list[ConfigResult], list[str]]:
-    """Прогон всех конфигураций на наборе. ``loader``/``availability``/``detector_loader`` подменяются в тестах."""
+               availability: Callable[[str], str | None] | None = None) -> tuple[Split, list[ConfigResult], list[str]]:
+    """Прогон всех конфигураций на наборе. ``loader``/``availability`` подменяются в тестах."""
     items, warnings = scan_photos(root)
     split = split_by_sessions(items, gallery_session, tune_sessions)
     warnings += split.warnings
@@ -632,22 +592,12 @@ def run_photos(root: Path, configs: Sequence[ModelConfig] = PHOTO_CONFIGS, galle
         os.environ.setdefault("HF_HUB_OFFLINE", "1")                       # ничего не скачивать молча
     availability = availability or (lambda key: model_availability(key, allow_download))
     loader = loader or _load_embedder
-    weights = detector_weights or PROJECT_ROOT / "models" / "detector" / "sku110k_yolo11n.pt"
     fixed = Thresholds(DEFAULT_MATCH, DEFAULT_UNKNOWN, DEFAULT_MARGIN, "из настроек (configs/config.yaml)")
     transforms = {"full": full_frame, "center": center_crop, "pad": pad_square}
     embedders: dict[str, object] = {}
     results: list[ConfigResult] = []
     for cfg in configs:
         reason = availability(cfg.model)
-        cropper = None
-        if reason is None and cfg.transform == "yolo":
-            reason = detector_availability(weights) if detector_loader is None else None
-            if reason is None:
-                try:
-                    det = detector_loader(weights) if detector_loader else _load_detector(weights)
-                    cropper = YoloCropper(det)
-                except Exception as exc:                                    # pragma: no cover - зависит от среды
-                    reason = f"детектор не загрузился: {exc}"
         if reason is None and cfg.model not in embedders:
             try:
                 embedders[cfg.model] = loader(cfg.model, device)
@@ -657,7 +607,7 @@ def run_photos(root: Path, configs: Sequence[ModelConfig] = PHOTO_CONFIGS, galle
             results.append(ConfigResult(cfg.name, cfg.title, skipped=reason))
             continue
         embed = embedders[cfg.model].embed
-        transform = cropper or transforms[cfg.transform]
+        transform = transforms[cfg.transform]
         g_vecs, ms_g, bad_g = embed_items(split.gallery, root, embed, transform)
         t_vecs, ms_t, bad_t = embed_items(split.tune, root, embed, transform) if split.tune else (np.zeros((0, 1)), 0.0, [])
         q_vecs, ms_q, bad_q = embed_items(split.test, root, embed, transform)
@@ -677,15 +627,8 @@ def run_photos(root: Path, configs: Sequence[ModelConfig] = PHOTO_CONFIGS, galle
         res.ms_per_image = (ms_g * len(split.gallery) + ms_t * len(split.tune) + ms_q * len(split.test)) / max(n_all, 1)
         if bad:
             res.notes.append(f"не прочитано фото: {len(bad)} (например, {sorted(bad)[0]}) — исключены")
-        if cropper is not None:
-            res.notes.append(cropper.note())
         results.append(res)
     return split, results, warnings
-
-
-def _load_detector(weights: Path):                                         # pragma: no cover - нужны ultralytics и веса
-    from app.pipeline.detector import YoloShelfDetector
-    return YoloShelfDetector(str(weights), confidence_threshold=0.35)
 
 
 # ============================================================================ отчёт
@@ -837,17 +780,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     f.add_argument("--configs", default="", help="через запятую, например dinov2-base/full,dinov2-small/full (по умолчанию все)")
     f.add_argument("--allow-download", action="store_true", help="разрешить скачать веса моделей (нужен интернет)")
     f.add_argument("--device", default="cuda", help="cuda или cpu (без видеокарты берётся cpu)")
-    f.add_argument("--detector-weights", default=None)
     f.add_argument("--rounds", type=int, default=1000)
     f.add_argument("--seed", type=int, default=0)
     a = p.parse_args(argv)
 
     if a.mode == "list":
-        weights = PROJECT_ROOT / "models" / "detector" / "sku110k_yolo11n.pt"
         for cfg in PHOTO_CONFIGS:
             reason = model_availability(cfg.model, allow_download=False)
-            if reason is None and cfg.transform == "yolo":
-                reason = detector_availability(weights)
             print(f"{cfg.name:22} {'готово' if reason is None else 'пропуск: ' + reason}")
         return 0
     if a.mode == "synthetic":
@@ -867,7 +806,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         chosen = tuple(c for c in PHOTO_CONFIGS if c.name in wanted)
     try:
         split, results, warnings = run_photos(Path(a.photos), chosen, a.gallery_session, a.tune_session, a.allow_download,
-                                              a.device, Path(a.detector_weights) if a.detector_weights else None, a.rounds, a.seed)
+                                              a.device, a.rounds, a.seed)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Ошибка: {exc}")
         return 1

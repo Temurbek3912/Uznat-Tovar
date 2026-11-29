@@ -18,7 +18,7 @@ def _settings(**kw):
     base = dict(environment="development", app_timezone="Asia/Tashkent", max_upload_mb=25, auth_token_ttl_minutes=720,
                 auth_max_failed_logins_per_user=5, auth_max_failed_logins_per_ip=20, auth_lockout_window_minutes=15,
                 media_root="data", secret_key="SUPER-SECRET-KEY-VALUE", database_url="postgresql://u:DBPASS@h/x",
-                queue_broker_url="redis://:REDISPASS@r/0", detector=types.SimpleNamespace(confidence_threshold=0.25),
+                queue_broker_url="redis://:REDISPASS@r/0",
                 matcher=types.SimpleNamespace(margin_threshold=0.1))
     base.update(kw)
     return types.SimpleNamespace(**base)
@@ -33,10 +33,11 @@ def test_settings_view_never_exposes_keys_passwords_or_urls_and_is_read_only():
 
 
 def test_settings_view_skips_absent_values():
-    items = adm.settings_view(_settings(detector=None, matcher=None))
+    items = adm.settings_view(_settings(matcher=None))
     keys = {i["key"] for i in items}
-    assert "detector_confidence" not in keys and "matcher_margin" not in keys and "environment" in keys
-    assert "osa_empty_slot_confidence" not in {i["key"] for i in adm.settings_view(_settings())}      # настроек аудита в списке нет
+    assert "matcher_margin" not in keys and "environment" in keys
+    full = {i["key"] for i in adm.settings_view(_settings())}
+    assert not full & {"osa_empty_slot_confidence", "detector_confidence"}      # настроек аудита и детектора полок в списке нет
 
 
 # ------------------------------------------------------------------ диск

@@ -66,7 +66,7 @@ PHOTO_SUBDIRS = (PHOTO_SUBDIR, "catalog-imported")
 NEVER_COPY = {"identify-tmp"}                    # временные кадры покупателей — никогда
 CONFIG_FILES = ("configs/config.yaml", "docker-compose.yml", "requirements.txt")
 # Файлы моделей, которые обучены на каталоге этого магазина и в git не хранятся: без проекции (models.embedder.projection_path,
-# 2026-11-22) индекс, построенный с ней, после восстановления не открылся бы. Большие общие модели (SigLIP 2, YOLO) не копируются.
+# 2026-11-22) индекс, построенный с ней, после восстановления не открылся бы. Большие общие модели (SigLIP 2) не копируются.
 MODEL_DIRS = ("models/projection",)
 CHUNK = 1024 * 1024
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 6

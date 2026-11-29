@@ -89,6 +89,8 @@ class Recorder:
         self.calls.append([str(a) for a in argv])
         if "-c" in argv and any("import torch" in str(a) for a in argv):
             return NS(returncode=0 if self.torch_installed else 1, stdout=self.torch_installed, stderr="")
+        if ins.CLEANUP_PROBE in argv:                       # лишних пакетов нет, OpenCV работает
+            return NS(returncode=0, stdout='CLEANUP:{"old": [], "version": "4.14.0.94", "opencv": []}', stderr="")
         return NS(returncode=0, stdout="", stderr="")
 
     def joined(self):
@@ -96,6 +98,7 @@ class Recorder:
 
 
 def _root(tmp_path):
+    tmp_path.mkdir(exist_ok=True)
     (tmp_path / "requirements.txt").write_text("fastapi\n")
     (tmp_path / "constraints-opencv.txt").write_text("opencv-python<5\n")
     vpy = ins.venv_python(tmp_path)
@@ -132,6 +135,172 @@ def test_packages_failure_stops_with_a_plain_message(tmp_path):
     assert not ins.step_packages(ins.Options(root=root), ins.Deps(run=bad, out=lines.append), "cpu", ins.Report())
     assert any("интернет" in ln for ln in lines)
     assert not (root / ins.STATE_FILE).exists()
+
+
+# ----------------------------------------------------------------------- очистка пакетов прежних версий
+
+class FakePip:
+    """Окружение с пакетами прежней версии: удаление opencv-python ломает cv2, переустановка headless чинит — как настоящий pip."""
+
+    def __init__(self, root, old=ins.OLD_PACKAGES, cv2_ok=True, version="4.14.0.94"):
+        self.root, self.old, self.cv2_ok, self.version = root, list(old), cv2_ok, version
+        self.log, self.calls, self.fail, self.crash = [], [], set(), set()
+        self.repairable, self.waits = True, []
+
+    def marked(self):
+        return "requirements" in ins._read_state(self.root)
+
+    def deps(self, out=lambda s: None):
+        return ins.Deps(run=self, out=out, sleep=self.waits.append)
+
+    def __call__(self, argv, **kw):
+        argv = [str(a) for a in argv]
+        self.calls.append(argv)
+        if any("import torch" in a for a in argv):
+            return NS(returncode=0, stdout="2.14.1+cpu", stderr="")
+        if ins.CLEANUP_PROBE in argv:
+            assert kw["errors"] == "replace" and argv[-len(ins.OLD_PACKAGES):] == list(ins.OLD_PACKAGES)
+            self.log.append("probe")
+            body = {"old": self.old, "version": self.version, "opencv": [] if self.cv2_ok else ["нет cv2"]}
+            return NS(returncode=1 if "probe" in self.fail else 0, stdout="шум\nCLEANUP:" + json.dumps(body) + "\n", stderr="")
+        step = "requirements" if "requirements.txt" in argv else argv[argv.index("pip") + 1]
+        self.log.append((step, self.marked()))
+        if step in self.crash:
+            self.crash.discard(step)
+            raise KeyboardInterrupt
+        if step in self.fail:
+            return NS(returncode=1, stdout="", stderr="")
+        if step == "download":
+            (Path(argv[argv.index("-d") + 1]) / "opencv.whl").write_text("wheel")
+        elif step == "uninstall":
+            if "opencv-python" in argv:
+                self.cv2_ok = False
+            self.old = [n for n in self.old if n not in argv]
+        elif step == "install":
+            assert (Path(argv[argv.index("--find-links") + 1]) / "opencv.whl").is_file() and "--no-index" in argv
+            self.cv2_ok = self.repairable
+        return NS(returncode=0, stdout="", stderr="")
+
+
+def _installed(tmp_path, marked=True):
+    root = _root(tmp_path)
+    ins._write_state(root, {"requirements": ins.requirements_digest(root) if marked else "прежняя версия", "torch": "cpu"})
+    return root
+
+
+def _packages(root, pip, lines=None, rep=None):
+    return ins.step_packages(ins.Options(root=root), pip.deps((lines if lines is not None else []).append), "cpu",
+                             rep or ins.Report())
+
+
+def test_clean_install_removes_nothing(tmp_path):
+    root = _root(tmp_path)
+    pip = FakePip(root, old=())
+    assert _packages(root, pip)
+    assert pip.log == [("requirements", False), "probe"]
+    assert ins._read_state(root) == {"requirements": ins.requirements_digest(root), "torch": "cpu"}
+
+
+@pytest.mark.parametrize("already_installed", [True, False])
+def test_old_packages_are_removed_in_a_safe_order(tmp_path, already_installed):
+    """Скачать → снять отметку → удалить → поставить → проверить → вернуть отметку. И при «уже установлены» тоже."""
+    root = _installed(tmp_path, marked=already_installed)
+    pip, rep = FakePip(root), ins.Report()
+    assert _packages(root, pip, rep=rep)
+    start = [] if already_installed else [("requirements", True)]
+    assert pip.log == start + ["probe", ("download", True), ("uninstall", False), ("install", False), "probe"]
+    uninstall = next(c for c in pip.calls if "uninstall" in c)
+    assert uninstall[-4:] == ["ultralytics", "ultralytics-thop", "ultralytics-platform", "opencv-python"]   # OpenCV — последним
+    for step in ("download", "--force-reinstall"):                            # та же версия и только этот пакет
+        call = next(c for c in pip.calls if step in c)
+        assert call[-1] == "opencv-python-headless==4.14.0.94" and "--no-deps" in call and "--no-cache-dir" in call
+    assert pip.old == [] and pip.cv2_ok and not (root / ins.OPENCV_WHEEL_DIR).exists()
+    assert ins._read_state(root) == {"requirements": ins.requirements_digest(root), "torch": "cpu"}
+    assert "убраны ненужные пакеты прежней версии" in rep.done
+
+    pip.log.clear()                                                           # повторный запуск ничего не меняет
+    assert _packages(root, pip) and pip.log == ["probe"]
+
+
+def test_without_internet_nothing_is_removed(tmp_path):
+    root = _installed(tmp_path)
+    pip, lines = FakePip(root), []
+    pip.fail = {"download"}
+    assert not _packages(root, pip, lines)
+    assert pip.log == ["probe", ("download", True)]
+    assert pip.old == list(ins.OLD_PACKAGES) and pip.cv2_ok and pip.marked()
+    assert "ничего не удалено" in lines[-1] and not (root / ins.OPENCV_WHEEL_DIR).exists()
+
+
+def test_failure_after_removal_leaves_no_mark_and_the_next_run_finishes(tmp_path):
+    root = _installed(tmp_path)
+    pip, lines = FakePip(root), []
+    pip.fail = {"install"}
+    assert not _packages(root, pip, lines)
+    assert not pip.cv2_ok and not pip.marked() and "продолжит" in lines[-1]
+    assert pip.log.count(("install", False)) == 3 and len(pip.waits) == 2      # файл мог держать антивирус
+
+    pip.fail, rep = set(), ins.Report()
+    assert _packages(root, pip, rep=rep)                                       # старых пакетов уже нет, но cv2 сломан
+    assert pip.cv2_ok and pip.marked() and "OpenCV восстановлен" in rep.done
+
+
+@pytest.mark.parametrize("step", ["uninstall", "install"])
+def test_interrupted_cleanup_is_finished_by_the_next_run(tmp_path, step):
+    root = _installed(tmp_path)
+    pip = FakePip(root)
+    pip.crash = {step}
+    with pytest.raises(KeyboardInterrupt):                                     # закрыли окно на середине
+        _packages(root, pip)
+    assert not pip.marked()
+    (root / ins.OPENCV_WHEEL_DIR).mkdir()                                      # при отключении света файлы остаются на диске
+    (root / ins.OPENCV_WHEEL_DIR / "half.whl").write_text("обрывок")
+    assert _packages(root, pip)
+    assert pip.old == [] and pip.cv2_ok and pip.marked() and not (root / ins.OPENCV_WHEEL_DIR).exists()
+
+
+def test_broken_opencv_is_repaired_even_when_the_packages_are_already_installed(tmp_path):
+    root = _installed(tmp_path)
+    pip = FakePip(root, old=(), cv2_ok=False, version=None)                    # метаданные тоже потеряны — версия по диапазону
+    assert _packages(root, pip)
+    assert pip.cv2_ok and not any("uninstall" in c for c in pip.calls)
+    assert next(c for c in pip.calls if "download" in c)[-1] == "opencv-python-headless>=4.9,<5"
+
+
+def test_packages_that_stay_after_removal_stop_the_installation(tmp_path):
+    root = _installed(tmp_path)
+    pip, lines = FakePip(root), []
+    pip.fail = {"uninstall"}                                                   # файлы держит работающая программа
+    assert not _packages(root, pip, lines)
+    assert pip.cv2_ok and not pip.marked() and "закройте программу" in lines[-1]
+
+
+def test_opencv_broken_by_the_cleanup_stops_but_broken_by_windows_only_warns(tmp_path):
+    root = _installed(tmp_path / "a")
+    pip = FakePip(root)
+    pip.repairable = False                                                     # до очистки работал, после — нет
+    assert not _packages(root, pip) and not pip.marked()
+
+    root = _installed(tmp_path / "b")
+    pip, rep = FakePip(root, old=(), cv2_ok=False), ins.Report()               # не работал и до неё (Windows N без кодеков)
+    pip.repairable = False
+    assert _packages(root, pip, rep=rep)
+    assert pip.marked() and "OpenCV не работает" in rep.warnings[0] and "OpenCV восстановлен" not in rep.done
+
+
+def test_unreadable_package_check_removes_nothing(tmp_path):
+    root = _installed(tmp_path)
+    pip = FakePip(root)
+    pip.fail = {"probe"}
+    assert not _packages(root, pip) and pip.log == ["probe"] and pip.marked()
+
+
+def test_cleanup_probe_really_runs_in_this_environment():
+    res = subprocess.run([sys.executable, "-c", ins.CLEANUP_PROBE, ins.OPENCV_PACKAGE, "pytest", "net-takogo-paketa"],
+                         cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    line = next(ln for ln in res.stdout.splitlines() if ln.startswith("CLEANUP:"))
+    got = json.loads(line[len("CLEANUP:"):])
+    assert got["old"] == ["pytest"] and isinstance(got["opencv"], list) and set(got) == {"old", "version", "opencv"}
 
 
 def test_env_step_writes_keys_once(tmp_path):

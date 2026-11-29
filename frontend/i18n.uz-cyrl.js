@@ -564,7 +564,6 @@
     "admin.setting.auth_max_failed_logins_per_ip": "Блоклашгача битта IP манзилдан муваффақиятсиз киришлар",
     "admin.setting.auth_lockout_window_minutes": "Киришни блоклаш ойнаси, дақ.",
     "admin.setting.media_root": "Суратлар папкаси",
-    "admin.setting.detector_confidence": "Детектор ишонч чегараси",
     "admin.setting.matcher_margin": "Мослаштиргичнинг фарқлаш захираси",
     "login.code": "Иловадаги код",
     "login.code_prompt": "Пароль тўғри. Телефондаги аутентификатор иловасидан 6 та рақамни киритинг.",

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import pytest
 
+import ast
 import re
 import types
 from pathlib import Path
 
 from app.core import opencv_check as oc
 from scripts import check_opencv as cli
+from scripts.check_imports import parse_requirements
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -36,12 +38,31 @@ def _fake_cv2(version="4.10.0", cascade=True, data_dir=None, empty=False, boom=F
 
 # ------------------------------------------------------------------ файлы проекта
 
-def test_requirements_pin_opencv_below_5_and_ultralytics_for_yolo11():
+def test_requirements_pin_opencv_below_5_and_do_not_install_ultralytics():
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     line = next(l for l in text.splitlines() if l.startswith("opencv-python-headless"))
     assert re.search(r">=4\.9\s*,\s*<5", line), line
-    ultra = next(l for l in text.splitlines() if l.startswith("ultralytics"))
-    assert re.search(r">=8\.3", ultra), ultra                                  # веса YOLO11 (sku110k_yolo11n.pt) — с 8.3.0
+    assert not parse_requirements(text) & {"ultralytics", "ultralytics-thop", "ultralytics-platform", "opencv-python"}
+
+
+def test_program_code_never_imports_ultralytics():
+    """Лицензия AGPL-3.0 (docs/DETECTOR_LICENSE_2026-11-29.md): ни обычного import, ни загрузки по имени."""
+    seen = 0
+    for folder in ("app", "scripts", "ml", "tools"):
+        for path in (ROOT / folder).rglob("*.py"):
+            seen += 1
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
+                        "import_module", "__import__"):
+                    names = [a.value for a in node.args[:1] if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+                else:
+                    continue
+                assert not [n for n in names if n.split(".")[0] in ("ultralytics", "ultralytics_thop", "thop")], path
+    assert seen > 50
 
 
 def test_mandatory_opencv_constraints_file_blocks_every_5x_build():

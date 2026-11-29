@@ -24,7 +24,6 @@ x-app-env: &app-env
   ENVIRONMENT: ${ENVIRONMENT:-development}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
   ALLOW_DEBUG_EMBEDDER: ${ALLOW_DEBUG_EMBEDDER:-0}
-  ALLOW_HEURISTIC_DETECTOR: ${ALLOW_HEURISTIC_DETECTOR:-0}
   APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Tashkent}     # «календарные сутки» отчётов (Узбекистан: UTC+5, без летнего времени)
 
 x-app-volumes: &app-volumes
@@ -222,7 +221,7 @@ services:
         condition: service_healthy
     healthcheck:
       # ГОТОВ = (1) инициализация компонентов распознавания прошла (scripts.worker_health читает файл статуса воркера) И
-      # (2) воркер отвечает на ping брокера. Один ping врал: «pong» приходил и при сломанном OpenCV/детекторе/эмбеддере.
+      # (2) воркер отвечает на ping брокера. Один ping врал: «pong» приходил и при сломанном OpenCV/эмбеддере.
       # Первый старт долгий: скачивание и загрузка DINOv2 — отсюда большой start_period.
       test: ["CMD-SHELL", "python -m scripts.worker_health && celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
       interval: 30s

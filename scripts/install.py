@@ -58,6 +58,31 @@ AUTOSTART_NAME = "Узнать товар (автозапуск)"
 STATE_FILE = Path("data") / "install_state.json"
 CHECK_TIMEOUT = 300.0              # первый запуск грузит модели: до нескольких минут на слабом компьютере
 OK, WARN, FAIL = "OK", "ВНИМАНИЕ", "НЕЛЬЗЯ"
+# Пакеты прежних версий, которые программе больше не нужны (2026-11-29, docs/DETECTOR_LICENSE_2026-11-29.md): три пакета
+# Ultralytics (AGPL-3.0) и opencv-python, который пришёл вместе с ними. pip install старое не удаляет — удаляем сами.
+OLD_PACKAGES = ("ultralytics", "ultralytics-thop", "ultralytics-platform", "opencv-python")
+OPENCV_PACKAGE = "opencv-python-headless"
+OPENCV_WHEEL_DIR = Path("data") / "install-opencv"     # сюда на время замены скачивается нужный OpenCV
+# Выполняет Python программы: какие из старых пакетов стоят, версия нужного OpenCV и работает ли он (размытие лиц — проверка
+# из app/core/opencv_check.py, и чтение штрихкода)
+CLEANUP_PROBE = """
+import json, sys
+from importlib import metadata
+def version(name):
+    try:
+        return metadata.version(name) or "?"
+    except metadata.PackageNotFoundError:
+        return None
+try:
+    import cv2
+    from app.core.opencv_check import capability_problems
+    problems = capability_problems(cv2)
+    cv2.barcode.BarcodeDetector()
+except Exception as exc:
+    problems = [f"{type(exc).__name__}: {exc}"]
+print("CLEANUP:" + json.dumps({"old": [n for n in sys.argv[2:] if version(n)], "version": version(sys.argv[1]),
+                               "opencv": problems}))
+"""
 
 
 # ------------------------------------------------------------------ правила (чистые функции)
@@ -304,7 +329,7 @@ def step_packages(opts: Options, d: Deps, variant: str, rep: Report) -> bool:
     torch_ok = _ok(have) and (installed.endswith(want_suffix) or (variant == "cpu" and "+" not in installed))
     if torch_ok and state.get("requirements") == digest and state.get("torch") == variant:
         d.out(f"  пакеты уже установлены (PyTorch {installed})")
-        return True
+        return remove_old_packages(opts, d, rep)
     pip = [str(vpy), "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check"]
     if not torch_ok:
         if installed:                     # стоит другая сборка (например, без видеокарты, а видеокарта есть): заменить
@@ -320,8 +345,86 @@ def step_packages(opts: Options, d: Deps, variant: str, rep: Report) -> bool:
     if not _ok(res):
         d.out("  пакеты не установились. Проверьте интернет и запустите установку ещё раз.")
         return False
-    _write_state(root, {**state, "requirements": digest, "torch": variant})
+    if not remove_old_packages(opts, d, rep):
+        return False
+    _write_state(root, {**_read_state(root), "requirements": digest, "torch": variant})
     rep.done.append("пакеты программы")
+    return True
+
+
+def _probe_packages(root: Path, d: Deps) -> dict | None:
+    """{"old": [лишние пакеты], "version": версия нужного OpenCV или None, "opencv": [что с ним не так]};
+    None — проверка не выполнилась."""
+    # encoding/errors: текст ошибок OpenCV бывает не в кодировке Windows — без этого чтение вывода падает
+    res = d.run([str(venv_python(root)), "-c", CLEANUP_PROBE, OPENCV_PACKAGE, *OLD_PACKAGES], cwd=str(root),
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+    line = next((ln for ln in reversed((getattr(res, "stdout", "") or "").splitlines()) if ln.startswith("CLEANUP:")), None)
+    if not _ok(res) or line is None:
+        return None
+    try:
+        return json.loads(line[len("CLEANUP:"):])
+    except ValueError:
+        return None
+
+
+def remove_old_packages(opts: Options, d: Deps, rep: Report) -> bool:
+    """Удаляет пакеты прежних версий (OLD_PACKAGES). opencv-python и нужный opencv-python-headless пишут в одну папку cv2:
+    удаление первого ломает второй, поэтому headless переустанавливается. Порядок — чтобы сбой не оставил магазин без OpenCV:
+    1) нужный пакет сначала СКАЧИВАЕТСЯ (нет интернета — ничего не удалено);
+    2) отметка «пакеты установлены» снимается: прервалось — следующий запуск доделает, а «Обновить.bat» при возврате прежней
+       версии увидит, что отметки нет, и поставит её пакеты заново;
+    3) удаление, установка из скачанного файла, проверка, что старых пакетов нет и OpenCV работает.
+    opencv-python в списке последний: если он уже удалён, пакетов Ultralytics тоже нет, и прежняя версия при возврате
+    поставит всё заново (вместе с рабочим OpenCV), а не решит, что у неё всё на месте."""
+    root = opts.root
+    found = _probe_packages(root, d)
+    if found is None:
+        d.out("  не получилось проверить пакеты программы. Запустите установку ещё раз.")
+        return False
+    if not found["old"] and not found["opencv"]:
+        return True
+    d.out("  убираю ненужные пакеты прежней версии..." if found["old"] else "  восстанавливаю OpenCV (чтение штрихкода)...")
+    # Та же версия, что стоит: другая может требовать другой numpy, а --no-deps его не обновит.
+    version = str(found.get("version") or "")
+    spec = f"{OPENCV_PACKAGE}=={version}" if version.startswith("4.") else f"{OPENCV_PACKAGE}>=4.9,<5"
+    pip = [str(venv_python(root)), "-m", "pip"]
+    wheels = root / OPENCV_WHEEL_DIR
+    shutil.rmtree(wheels, ignore_errors=True)              # осталось от прерванной замены
+    wheels.mkdir(parents=True, exist_ok=True)
+    try:
+        res = d.run(pip + ["download", "--no-cache-dir", "--disable-pip-version-check", "--no-deps", "--only-binary",
+                           ":all:", "-d", str(wheels), spec], cwd=str(root))
+        if not _ok(res):
+            d.out("  нужный пакет OpenCV не скачался, ничего не удалено. Проверьте интернет и запустите установку ещё раз.")
+            return False
+        state = _read_state(root)
+        state.pop("requirements", None)
+        _write_state(root, state)
+        if found["old"]:
+            d.run(pip + ["uninstall", "-y", *found["old"]], cwd=str(root))      # итог проверяется ниже, а не по коду pip
+        for attempt in range(3):                           # файл может ненадолго держать антивирус
+            res = d.run(pip + ["install", "--no-cache-dir", "--disable-pip-version-check", "--no-deps", "--force-reinstall",
+                               "--no-index", "--find-links", str(wheels), spec], cwd=str(root))
+            if _ok(res):
+                break
+            if attempt < 2:
+                d.sleep(3.0)
+    finally:
+        shutil.rmtree(wheels, ignore_errors=True)
+    after = _probe_packages(root, d) if _ok(res) else None
+    if after is None or after["old"] or (after["opencv"] and not found["opencv"]):
+        d.out("  замена пакетов не закончена: закройте программу и запустите установку ещё раз — она продолжит с этого места.")
+        return False
+    if after["opencv"]:
+        # Не работал и до замены, а пакет только что поставлен заново: дело в Windows, повтор не поможет — не мешаем установке.
+        rep.warnings.append("OpenCV не работает и после переустановки — штрихкод может не читаться "
+                            f"({'; '.join(after['opencv'])[:200]}). В Windows N поставьте «Пакет дополнительных "
+                            "компонентов мультимедиа».")
+    _write_state(root, {**_read_state(root), "requirements": requirements_digest(root)})
+    if found["old"]:
+        rep.done.append("убраны ненужные пакеты прежней версии")
+    elif not after["opencv"]:
+        rep.done.append("OpenCV восстановлен")
     return True
 
 

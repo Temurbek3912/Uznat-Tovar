@@ -7,7 +7,7 @@
 Коды возврата: 0 — блокирующих проблем нет (предупреждения возможны), 1 — есть хотя бы одна FAIL.
 
 Что проверяет: версия Python; установлены ли пакеты; настройки; PyTorch и видеокарта (в т.ч. поддержка
-Blackwell/RTX 50xx); Tesseract и языки; веса детектора и эмбеддера; доступность Postgres и Redis;
+Blackwell/RTX 50xx); Tesseract и языки; веса эмбеддера; доступность Postgres и Redis;
 таблицы, пользователь-администратор, магазины и каталог; запись в папку снимков; место на диске.
 Ничего не изменяет в БД и не создаёт таблиц.
 
@@ -38,10 +38,8 @@ PACKAGES: list[tuple[str, str, bool]] = [
     ("yaml", "pyyaml", True), ("httpx", "httpx", True), ("multipart", "python-multipart", True),
     ("openpyxl", "openpyxl", True), ("reportlab", "reportlab", True),
     ("torch", "torch", True), ("torchvision", "torchvision", True), ("transformers", "transformers", True),
-    # Детектор полок (аудит планограммы) необязателен: «Узнать товар» его не использует, а без весов детектора он и так не
-    # запускается (ниже — отдельная проверка «Веса детектора»). Запасной драйвер psycopg2 тоже не обязателен: программа
-    # ходит в базу через psycopg 3 (app/db/url.py).
-    ("ultralytics", "ultralytics", False), ("psycopg2", "psycopg2-binary", False),
+    # Запасной драйвер psycopg2 не обязателен: программа ходит в базу через psycopg 3 (app/db/url.py).
+    ("psycopg2", "psycopg2-binary", False),
     ("faiss", "faiss-cpu", False), ("pytesseract", "pytesseract", False), ("prometheus_client", "prometheus-client", False),
     ("qrcode", "qrcode", False),   # только для scripts/phone_url.py (QR-код с адресом для телефона)
 ]
@@ -130,14 +128,9 @@ def hf_cache_has_model(model_id: str, env: dict[str, str] | None = None, home: P
     return snaps.is_dir() and any(snaps.iterdir())
 
 
-def check_weights(detector_exists: bool, detector_path: str, embedder_dir_exists: bool, embedder_path: str,
+def check_weights(embedder_dir_exists: bool, embedder_path: str,
                   hub_model: str, hub_cached: bool) -> list[Result]:
     out: list[Result] = []
-    if detector_exists:
-        out.append(Result(OK, "Веса детектора (YOLO)", detector_path))
-    else:
-        out.append(Result(WARN, "Веса детектора (YOLO)", f"нет файла {detector_path} — будет грубая эвристика на контурах",
-                          "Обучите детектор (docs/training_guide.md) и положите best.pt по этому пути"))
     if embedder_dir_exists:
         out.append(Result(OK, "Веса эмбеддера (поиск по виду)", embedder_path))
     elif hub_cached:
@@ -221,7 +214,6 @@ class Probes:
     connector: Callable[[str, int, float], None] = None
     load_settings: Callable[[], object] = None
     get_ocr_languages: Callable[[], list[str]] | None = None
-    path_exists: Callable[[str], bool] = None
     dir_exists: Callable[[str], bool] = None
     disk_free: Callable[[Path], int] = None
     write_probe: Callable[[Path], None] = None
@@ -285,7 +277,7 @@ def real_probes() -> Probes:
 
     return Probes(
         importer=_real_importer, connector=_real_connector, load_settings=_settings, get_ocr_languages=_langs,
-        path_exists=lambda p: Path(p).is_file(), dir_exists=lambda p: Path(p).is_dir(),
+        dir_exists=lambda p: Path(p).is_dir(),
         disk_free=lambda p: shutil.disk_usage(p if p.exists() else p.parent if p.parent.exists() else Path.cwd()).free,
         write_probe=_real_write_probe, db_state=_real_db_state, torch_module=_torch,
     )
@@ -322,13 +314,11 @@ def run_checks(pb: Probes) -> list[Result]:
 
     if settings is not None:
         from app.pipeline.embedder import hub_model_for, resolve_embedder_source   # noqa: PLC0415
-        det = settings.detector.weights_path if settings.detector else "models/detector/sku110k_yolo11n.pt"
         emb = settings.embedder.weights_path if settings.embedder else ""
         hub = hub_model_for(getattr(settings.embedder, "name", "") if settings.embedder else "")
         root = pb.project_root
-        det_ok = pb.path_exists(det) or pb.path_exists(str(root / det))
         _src, from_hub = resolve_embedder_source(emb, hub, roots=[Path.cwd(), root]) if emb else (hub, True)
-        results += check_weights(det_ok, det, not from_hub, emb or "(не задан)", hub, pb.hub_cached(hub))
+        results += check_weights(not from_hub, emb or "(не задан)", hub, pb.hub_cached(hub))
 
         db_host, db_port = parse_host_port(settings.database_url, 5432)
         redis_host, redis_port = parse_host_port(settings.queue_broker_url, 6379)

@@ -23,11 +23,10 @@ redis>=5.0
 # --- CV / ML ---
 numpy>=1.26
 # ВАЖНО: строго <5. OpenCV 5.x не содержит cv2.CascadeClassifier (нужен для размытия лиц, app/pipeline/privacy.py), а
-# `pip check` об этом молчит. Dockerfile дополнительно удаляет opencv-python, который тянет ultralytics, и проверяет
+# `pip check` об этом молчит. Dockerfile дополнительно оставляет ровно одну сборку OpenCV и проверяет
 # результат скриптом scripts/check_opencv.py (сборка падает, если каскад не загружается).
 opencv-python-headless>=4.9,<5
 pillow>=10.3
-ultralytics>=8.3.0      # детекция; >=8.3.0 нужен для весов YOLO11 (models/detector/sku110k_yolo11n.pt)
 torch>=2.3
 torchvision>=0.18
 transformers>=4.42      # DINOv2 / CLIP эмбеддинги

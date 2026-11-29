@@ -44,7 +44,7 @@ def env(tmp_path, monkeypatch):
         environment="development", app_timezone="Asia/Tashkent", max_upload_mb=25, auth_token_ttl_minutes=720,
         auth_max_failed_logins_per_user=5, auth_max_failed_logins_per_ip=20, auth_lockout_window_minutes=15,
         media_root=str(tmp_path / "media"), queue_broker_url="redis://:TOPSECRET@r:6379/0",
-        database_url="postgresql://u:DBSECRET@h/x", detector=None, matcher=None)
+        database_url="postgresql://u:DBSECRET@h/x", matcher=None)
     monkeypatch.setattr(routes_admin, "get_settings", lambda: settings)
     monkeypatch.setattr(routes_admin, "_queue_state", lambda: "ok")
     monkeypatch.setattr(routes_admin, "_worker_state", lambda: {"online": True, "nodes": ["celery@w1"]})

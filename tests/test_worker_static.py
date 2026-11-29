@@ -130,11 +130,11 @@ def test_barcodes_are_linked_after_the_product_exists_and_a_failed_link_never_lo
 
 def test_worker_init_never_raises_and_never_swaps_components_itself():
     # Исключение из обработчика сигнала Celery проглатывает («Signal handler raised») и объявляет ready — поэтому инициализация
-    # ловит сбои внутри ml_runtime и НЕ бросает; подмена детектора/эмбеддера — только там и только по флагу.
+    # ловит сбои внутри ml_runtime и НЕ бросает; подмена эмбеддера — только там и только по флагу.
     init = _func("_init_ml_components")
     assert not any(isinstance(n, ast.Raise) for n in ast.walk(init))
     source = (ROOT / "app" / "worker.py").read_text(encoding="utf-8")
-    assert "HeuristicContourDetector" not in source and "RandomDebugEmbedder" not in source and "YoloShelfDetector" not in source
+    assert "RandomDebugEmbedder" not in source and "detector" not in source.lower()
 
 
 def test_preflight_runs_in_the_main_process_and_stops_the_worker_with_systemexit():

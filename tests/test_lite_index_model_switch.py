@@ -35,7 +35,7 @@ class NewEmbedder(Embedder):
 
 
 def _settings(env):
-    return types.SimpleNamespace(detector=None, embedder=types.SimpleNamespace(name="e", embedding_dim=3, weights_path="x"),
+    return types.SimpleNamespace(embedder=types.SimpleNamespace(name="e", embedding_dim=3, weights_path="x"),
                                  matcher=types.SimpleNamespace(index_path=env.path), media_root=str(env.media))
 
 
@@ -47,7 +47,7 @@ def _factories(env, embedder, rebuild=None):
         return mr._rebuild_for_model(settings, emb, make_session=env.Session, resolve_path=lambda p: Path(p),
                                      load_image=_load)
 
-    f = mr.Factories(face_blurrer=lambda: "blur", detector=lambda *a: "yolo", heuristic_detector=lambda: "heur",
+    f = mr.Factories(face_blurrer=lambda: "blur", 
                      embedder=lambda cfg: embedder, debug_embedder=lambda: embedder,
                      index=M.open_catalog_index, matcher=lambda index, cfg: types.SimpleNamespace(index=index),
                      lock_check=lambda target: True, rebuild_for_model=rebuild or real_rebuild)

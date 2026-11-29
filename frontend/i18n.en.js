@@ -563,7 +563,6 @@
     "admin.setting.auth_max_failed_logins_per_ip": "Failed sign-ins per IP before lockout",
     "admin.setting.auth_lockout_window_minutes": "Sign-in lockout window, min",
     "admin.setting.media_root": "Photo folder",
-    "admin.setting.detector_confidence": "Detector confidence threshold",
     "admin.setting.matcher_margin": "Matcher margin",
     "login.code": "Code from the app",
     "login.code_prompt": "Password accepted. Enter the 6 digits from the authenticator app on your phone.",

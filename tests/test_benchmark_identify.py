@@ -1,6 +1,6 @@
 """ml/benchmark_identify.py — сравнение распознавания по виду (документ 07, §5–6). Разделение по съёмкам, метрики (точные числа на
 заранее заданных кандидатах), интервалы bootstrap по товарам, подбор порогов на отдельной съёмке, синтетический прогон и режим
-настоящих фото — на подставном эмбеддере и картинках из tmp_path. Не проверяется: настоящие DINOv2 / SigLIP 2 / YOLO (их нет в среде)."""
+настоящих фото — на подставном эмбеддере и картинках из tmp_path. Не проверяется: настоящие DINOv2 / SigLIP 2 (их нет в среде)."""
 from __future__ import annotations
 
 import csv
@@ -235,9 +235,7 @@ def test_photos_mode_runs_available_configs_and_skips_missing_honestly(tmp_path)
     def availability(key):
         return None if key == "dinov2-base" else "не установлены библиотеки: torch"
 
-    configs = [c for c in bi.PHOTO_CONFIGS if c.transform != "yolo"]
-    split, results, warnings = bi.run_photos(tmp_path, configs, rounds=100, loader=loader, availability=availability,
-                                             detector_weights=tmp_path / "нет.pt")
+    split, results, warnings = bi.run_photos(tmp_path, rounds=100, loader=loader, availability=availability)
     assert loaded == ["dinov2-base"]                                                  # одна загрузка на все её конфигурации
     by = {r.name: r for r in results}
     assert by["dinov2-small/full"].skipped and "torch" in by["dinov2-small/full"].skipped
@@ -251,35 +249,6 @@ def test_photos_mode_runs_available_configs_and_skips_missing_honestly(tmp_path)
     assert any("не JPG/PNG" in w for w in warnings)
     report = bi.build_report("photos", split, results, warnings, 100, source=str(tmp_path))
     assert "**Пропущено:** не установлены библиотеки: torch" in report and "## Сводка" in report
-
-
-def test_photos_mode_yolo_row_crops_only_single_box(tmp_path):
-    make_dataset(tmp_path, per=2)
-    from types import SimpleNamespace as NS
-
-    class OneBoxDetector:
-        def __init__(self):
-            self.n = 0
-
-        def detect(self, image):
-            self.n += 1
-            if self.n % 2:
-                return [NS(bbox=NS(x1=2, y1=2, x2=20, y2=30), confidence=0.9)]
-            return []
-
-    yolo = [c for c in bi.PHOTO_CONFIGS if c.transform == "yolo"]
-    _, results, _ = bi.run_photos(tmp_path, yolo, rounds=50, loader=lambda k, d: ColorEmbedder(), availability=lambda k: None,
-                                  detector_loader=lambda w: OneBoxDetector())
-    note = " ".join(results[0].notes)
-    assert not results[0].skipped and "одна рамка на" in note and "нет рамки" in note
-
-
-def test_photos_mode_without_detector_weights_skips_yolo_row(tmp_path):
-    make_dataset(tmp_path, per=1)
-    yolo = [c for c in bi.PHOTO_CONFIGS if c.transform == "yolo"]
-    _, results, _ = bi.run_photos(tmp_path, yolo, rounds=20, loader=lambda k, d: ColorEmbedder(), availability=lambda k: None,
-                                  detector_weights=tmp_path / "нет.pt")
-    assert results[0].skipped and "нет файла весов детектора" in results[0].skipped
 
 
 def test_photos_mode_needs_two_sessions(tmp_path):
@@ -304,7 +273,6 @@ def test_cli_photos_reports_missing_folder_and_bad_config(tmp_path, capsys):
 def test_model_availability_without_ml_libraries(monkeypatch):
     monkeypatch.setattr(bi.importlib.util, "find_spec", lambda name: None)
     assert "не установлены библиотеки: torch, transformers" in bi.model_availability("siglip2-base", allow_download=True)
-    assert "ultralytics" in (bi.detector_availability(Path(__file__)) or "")
 
 
 def test_cli_list_prints_every_config(capsys):

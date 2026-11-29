@@ -563,7 +563,6 @@
     "admin.setting.auth_max_failed_logins_per_ip": "Bloklashgacha bitta IP manzildan muvaffaqiyatsiz kirishlar",
     "admin.setting.auth_lockout_window_minutes": "Kirishni bloklash oynasi, daq.",
     "admin.setting.media_root": "Suratlar papkasi",
-    "admin.setting.detector_confidence": "Detektor ishonch chegarasi",
     "admin.setting.matcher_margin": "Moslashtirgichning farqlash zaxirasi",
     "login.code": "Ilovadagi kod",
     "login.code_prompt": "Parol toʻgʻri. Telefondagi autentifikator ilovasidan 6 ta raqamni kiriting.",

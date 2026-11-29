@@ -158,6 +158,45 @@ def test_failed_check_returns_old_program_and_old_database(shop):
     assert fake.started == [8124] and "ОБНОВЛЕНИЕ НЕ УСТАНОВЛЕНО" in fake.text
 
 
+@pytest.mark.parametrize("state", ['{"torch": "cpu"}', "не json"])
+def test_rollback_returns_packages_even_if_the_mark_was_already_missing(shop, state):
+    """Очистка пакетов прервалась ещё в прошлый раз: отметки не было до обновления и нет после — файл не изменился, а OpenCV
+    может быть сломан. Пакеты прежней версии всё равно ставятся заново."""
+    (shop.target / up.STATE_REL).write_text(state, encoding="utf-8")
+    fake = Fake(shop.target, install_rc=1)
+    assert up.run(_opts(shop), fake.deps()) == 1
+    assert len([c for c in fake.calls if "scripts.install" in c]) == 2
+    assert "прежние пакеты не получилось" in fake.text and "Установить.bat" in fake.text     # и возврат тоже не удался
+
+
+def test_rollback_does_not_touch_packages_that_did_not_change(shop):
+    fake = Fake(shop.target, install_rc=1)
+    assert up.run(_opts(shop), fake.deps()) == 1
+    assert len([c for c in fake.calls if "scripts.install" in c]) == 1
+    (shop.target / up.STATE_REL).unlink()
+    assert not up.packages_changed(None, None) and up.packages_changed(None, "{}")
+
+
+def test_interrupted_package_cleanup_is_seen_by_the_rollback(shop):
+    """Настоящий код очистки (scripts/install.py): сбой после удаления → отметки нет → возврат ставит пакеты прежней версии."""
+    from scripts import install as ins
+    t = shop.target
+
+    def run(argv, **kw):
+        if ins.CLEANUP_PROBE in argv:
+            return NS(returncode=0, stdout='CLEANUP:{"old": ["ultralytics"], "version": "4.14.0.94", "opencv": []}')
+        return NS(returncode=1 if "--force-reinstall" in argv else 0, stdout="")
+
+    def install(fake):
+        fake.on_install, fake.install_rc = None, 1
+        assert not ins.remove_old_packages(ins.Options(root=t), ins.Deps(run=run, out=fake.lines.append, sleep=lambda s: None),
+                                           ins.Report())
+    fake = Fake(t, on_install=install)
+    assert up.run(_opts(shop), fake.deps()) == 1
+    assert len([c for c in fake.calls if "scripts.install" in c]) == 2 and "пакеты Python менялись" in fake.text
+    assert (t / "app/main.py").read_text(encoding="utf-8") == "old main"
+
+
 def test_failed_backup_changes_nothing(shop):
     t = shop.target
     fake = Fake(t, backup_rc=1)

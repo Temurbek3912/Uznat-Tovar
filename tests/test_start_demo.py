@@ -199,22 +199,11 @@ def test_custom_port_is_used_for_services_health_and_urls(tmp_path):
     assert "http://192.168.1.57:8123/ui/index.html" in env.text
 
 
-# ----------------------------------------------------------------------- предупреждение об отсутствии весов детектора
-
-def _settings_with_detector(path):
-    return NS(database_url="postgresql://u:p@dbhost:5432/x", queue_broker_url="redis://redishost:6379/0",
-              detector=NS(weights_path=path))
-
-
-def test_missing_detector_weights_are_not_announced_detector_is_not_needed(tmp_path):
-    # «Узнать товар» работает без детектора полок (2026-11-14): предупреждение о его весах только пугало бы
-    code, env = go(tmp_path, settings=_settings_with_detector("models/detector/y.pt"))
-    assert code == 0 and not [l for l in env.lines if "детектор" in str(l)]
-
+# ----------------------------------------------------------------------- общие кадры и ожидание моделей
 
 def test_frames_store_is_shared_by_api_and_worker(tmp_path):
     # API и воркер — два процесса: без общего Redis кадров воркер не видит кадр («кадр устарел» на каждом снимке)
-    code, env = go(tmp_path, settings=_settings_with_detector("models/detector/y.pt"))
+    code, env = go(tmp_path)
     assert code == 0
     envs = [kw.get("env") for _, _, kw in env.started]
     assert len(envs) == 2 and all(e and e.get("FRAMES_REDIS_URL") == "redis://127.0.0.1:6380/0" for e in envs)
@@ -228,24 +217,6 @@ def test_waits_for_the_worker_models_before_announcing_and_warns_when_recognitio
     text = env.text
     assert "Жду загрузки моделей" in text and "работает только штрихкод" in text and "нет интернета" in text
     assert text.index("работает только штрихкод") < text.index("ВСЁ ЗАПУЩЕНО")
-
-
-def test_existing_detector_weights_produce_no_notice_relative_and_absolute(tmp_path):
-    (tmp_path / "models" / "detector").mkdir(parents=True)
-    (tmp_path / "models" / "detector" / "y.pt").write_bytes(b"w")
-    _, env = go(tmp_path, settings=_settings_with_detector("models/detector/y.pt"))
-    assert "эвристика" not in env.text
-    _, env = go(tmp_path, settings=_settings_with_detector(str(tmp_path / "models" / "detector" / "y.pt")))
-    assert "эвристика" not in env.text
-
-
-def test_detector_notice_covers_missing_config_and_unknown_settings(tmp_path):
-    assert "не настроен" in sd.detector_notice(NS(detector=None), tmp_path)
-    assert "не настроен" in sd.detector_notice(NS(detector=NS(weights_path="")), tmp_path)
-    assert "не настроен" in sd.detector_notice(NS(), tmp_path)
-    assert sd.detector_notice(_settings_with_detector("w.pt"), tmp_path).startswith("ВНИМАНИЕ")
-    code, env = go(tmp_path, load_settings=lambda: (_ for _ in ()).throw(ValueError("bad")))
-    assert "весов детектора" not in env.text and "не настроен" not in env.text                  # настройки не загрузились — не гадаем
 
 
 # ----------------------------------------------------------------------- Docker, Postgres, Redis

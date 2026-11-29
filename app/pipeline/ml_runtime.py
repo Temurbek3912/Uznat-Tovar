@@ -1,16 +1,16 @@
 """
-Запуск ML-компонентов воркера: детектор, эмбеддер, индекс/матчер, размытие лиц. Без Celery и без тяжёлых
+Запуск ML-компонентов воркера: эмбеддер, индекс/матчер, размытие лиц. Без Celery и без тяжёлых
 импортов на уровне модуля — логику можно проверить офлайн (tests/test_ml_runtime.py), а реальные классы подставляются
 фабриками по умолчанию лениво.
 
 Что было не так. `_init_ml_components` создавал FaceBlurrer ПЕРВОЙ строкой и без защиты: любая ошибка прерывала функцию, остальные
-компоненты (детектор, эмбеддер, матчер) оставались None, Celery только писал «Signal handler raised» и объявлял «ready».
-Кроме того, при сбое YOLO детектор молча заменялся эвристическим — «работающая» система с другим, куда худшим детектором.
+компоненты (эмбеддер, матчер) оставались None, Celery только писал «Signal handler raised» и объявлял «ready».
+Детектора полок больше нет (2026-11-29, docs/DETECTOR_LICENSE_2026-11-29.md): «Узнать товар» его не вызывал.
 
 Политика теперь:
   * каждый компонент создаётся независимо — сбой одного не скрывает состояние остальных; в логе одна итоговая таблица;
-  * ОБЯЗАТЕЛЬНЫЕ компоненты (размытие лиц, детектор, эмбеддер, индекс) не заменяются молча. Подмена — только по явному флагу
-    (ALLOW_HEURISTIC_DETECTOR=1, ALLOW_DEBUG_EMBEDDER=1), помечается как «degraded» и пишется в лог уровнем ERROR;
+  * ОБЯЗАТЕЛЬНЫЕ компоненты (размытие лиц, эмбеддер, индекс) не заменяются молча. Подмена — только по явному флагу
+    (ALLOW_DEBUG_EMBEDDER=1), помечается как «degraded» и пишется в лог уровнем ERROR;
   * необязательный компонент (сейчас таких нет) при сбое «skipped» — с причиной в логе и в статусе;
   * задачи перед работой вызывают runtime.require(...): не готов обязательный компонент — MLNotReadyError с перечнем причин,
     а не успешный ответ, которого не было;
@@ -32,7 +32,6 @@ logger = logging.getLogger(__name__)
 
 STATUS_ENV = "ML_STATUS_FILE"
 DEFAULT_STATUS_FILE = "/tmp/shelf_audit_ml_status.json"      # внутри контейнера воркера: пересоздание контейнера = чистый статус
-ALLOW_HEURISTIC_ENV = "ALLOW_HEURISTIC_DETECTOR"
 ALLOW_DEBUG_EMBEDDER_ENV = "ALLOW_DEBUG_EMBEDDER"
 
 OK, DEGRADED, SKIPPED, FAILED = "ok", "degraded", "skipped", "failed"
@@ -61,7 +60,6 @@ class Component:
 @dataclass
 class MLRuntime:
     components: list[Component] = field(default_factory=list)
-    detector: Any = None
     embedder: Any = None
     matcher: Any = None
     face_blurrer: Any = None
@@ -110,8 +108,6 @@ class MLRuntime:
 @dataclass
 class Factories:
     face_blurrer: Callable[[], Any]
-    detector: Callable[[str, Any], Any]                  # (абсолютный путь весов, DetectorConfig) -> детектор
-    heuristic_detector: Callable[[], Any]
     embedder: Callable[[Any], Any]                       # EmbedderConfig -> эмбеддер
     debug_embedder: Callable[[], Any]
     index: Callable[..., Any]                            # (index_path, размерность, паспорт модели | None) -> индекс
@@ -131,15 +127,6 @@ def default_factories() -> Factories:
     def face_blurrer():
         from app.pipeline.privacy import FaceBlurrer
         return FaceBlurrer()
-
-    def detector(weights_path, cfg):
-        from app.pipeline.detector import YoloShelfDetector
-        return YoloShelfDetector(weights_path=weights_path, confidence_threshold=cfg.confidence_threshold,
-                                 iou_threshold=cfg.iou_threshold, max_detections=getattr(cfg, "max_detections", 1000))
-
-    def heuristic_detector():
-        from app.pipeline.detector import HeuristicContourDetector
-        return HeuristicContourDetector()
 
     def embedder(cfg):
         from app.pipeline.embedder import create_embedder
@@ -165,7 +152,7 @@ def default_factories() -> Factories:
             twin_threshold=float(getattr(cfg, "twin_threshold", 0.0) or 0.0) if cfg else 0.0,
         )
 
-    return Factories(face_blurrer, detector, heuristic_detector, embedder, debug_embedder, index, matcher)
+    return Factories(face_blurrer, embedder, debug_embedder, index, matcher)
 
 
 def effective_match_threshold(cfg) -> float:
@@ -193,21 +180,13 @@ def _flag(env: Mapping[str, str], name: str) -> bool:
     return str(env.get(name, "")).strip() == "1"
 
 
-def _resolve(path: str, resolve_path: Callable[[str], Path] | None) -> str:
-    if resolve_path is None:
-        from app.core.config import resolve_project_path
-        resolve_path = resolve_project_path
-    return str(resolve_path(path))
-
-
 def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
 # --------------------------------------------------------------------------- сборка
 
-def build_runtime(settings, env: Mapping[str, str] | None = None, factories: Factories | None = None,
-                  resolve_path: Callable[[str], Path] | None = None) -> MLRuntime:
+def build_runtime(settings, env: Mapping[str, str] | None = None, factories: Factories | None = None) -> MLRuntime:
     """Создаёт ВСЕ компоненты независимо друг от друга. Не бросает исключений (кроме BaseException): итог — в runtime.components."""
     env = os.environ if env is None else env
     f = factories or default_factories()
@@ -224,38 +203,14 @@ def build_runtime(settings, env: Mapping[str, str] | None = None, factories: Fac
             comp.status, comp.error = (FAILED if required else SKIPPED), _describe(exc)
             if required:
                 logger.error("Компонент «%s»: %s", name, comp.error, exc_info=True)
-            else:   # необязательный (детектор полок): без него программа работает — не пугать владельца ошибкой с трассировкой
+            else:   # необязательный: без него программа работает — не пугать владельца ошибкой с трассировкой
                 logger.warning("Компонент «%s» пропущен (программа работает без него): %s", name, comp.error)
             return None
 
     # 1) Приватность: размытие лиц обязательно и ничем не заменяется
     rt.face_blurrer = attempt("face_blurrer", True, lambda: (f.face_blurrer(), "каскад лиц загружен"))
 
-    # 2) Детектор
-    def make_detector():
-        cfg = settings.detector
-        if cfg is None:
-            raise RuntimeError("models.detector не задан в config.yaml")
-        weights = _resolve(cfg.weights_path, resolve_path)
-        try:
-            return f.detector(weights, cfg), f"YOLO: {weights}"
-        except Exception as exc:  # noqa: BLE001
-            if not _flag(env, ALLOW_HEURISTIC_ENV):
-                raise RuntimeError(
-                    f"YOLO-детектор не загрузился ({_describe(exc)}). Проверьте файл весов {weights}; сознательная работа без "
-                    f"обученной модели (только демо, качество низкое) — {ALLOW_HEURISTIC_ENV}=1."
-                ) from exc
-            logger.error("YOLO-детектор недоступен (%s). %s=1: ВМЕСТО НЕГО работает эвристический детектор контуров — "
-                         "он не предназначен для реальных полок, результаты ненадёжны!", _describe(exc), ALLOW_HEURISTIC_ENV)
-            return f.heuristic_detector(), f"ЭВРИСТИКА вместо YOLO ({ALLOW_HEURISTIC_ENV}=1; причина: {_describe(exc)})"
-
-    # Детектор полок больше не обязателен (2026-11-14): «Узнать товар» работает с одним товаром в кадре и детектор не вызывает
-    # (документ 07, §3.1, §7 — лицензия YOLO). Не загрузился — компонент «пропущен», воркер всё равно готов.
-    rt.detector = attempt("detector", False, make_detector)
-    if rt.detector is not None and rt.component("detector").detail.startswith("ЭВРИСТИКА"):
-        rt.component("detector").status = DEGRADED
-
-    # 3) Эмбеддер
+    # 2) Эмбеддер
     def make_embedder():
         cfg = settings.embedder
         try:
@@ -279,7 +234,7 @@ def build_runtime(settings, env: Mapping[str, str] | None = None, factories: Fac
     if rt.embedder is not None and rt.component("embedder").detail.startswith("СЛУЧАЙНЫЕ"):
         rt.component("embedder").status = DEGRADED
 
-    # 4) Индекс каталога + матчер (пустой индекс — нормальное состояние до первого товара)
+    # 3) Индекс каталога + матчер (пустой индекс — нормальное состояние до первого товара)
     def make_matcher():
         if rt.embedder is None:
             raise RuntimeError("не создан эмбеддер — размерность индекса неизвестна")
@@ -383,10 +338,9 @@ def _model_note(index, model: dict | None) -> str:
 
 # --------------------------------------------------------------------------- проверка до старта воркера
 
-def preflight(settings, env: Mapping[str, str] | None = None, cv2_module=None,
-              resolve_path: Callable[[str], Path] | None = None) -> list[str]:
+def preflight(settings, env: Mapping[str, str] | None = None, cv2_module=None) -> list[str]:
     """Детерминированные причины, по которым воркеру НЕЛЬЗЯ становиться готовым (проверяются в главном процессе до пула):
-    неисправный OpenCV (нет CascadeClassifier), не задан/не найден детектор. Пустой список — можно стартовать."""
+    неисправный OpenCV (нет CascadeClassifier). Пустой список — можно стартовать."""
     env = os.environ if env is None else env
     problems: list[str] = []
     if cv2_module is None:
@@ -396,7 +350,6 @@ def preflight(settings, env: Mapping[str, str] | None = None, cv2_module=None,
             return [f"cv2 не импортируется: {exc}"]
     from app.core.opencv_check import capability_problems
     problems += [f"OpenCV: {p}" for p in capability_problems(cv2_module)]
-    # Детектор полок не обязателен (см. build_runtime): нет весов — не повод не запускать воркер «Узнать товар».
     return problems
 
 

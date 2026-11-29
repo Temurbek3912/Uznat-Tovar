@@ -1,10 +1,8 @@
 # RUNBOOK: с нуля до работающей системы
 ### Acer Predator Helios Neo 16S AI (Windows, RTX 5060 8GB)
 
-Этот документ объединяет всё в один порядок действий. Детали по обучению
-детектора и по узбекским языковым пакетам OCR — в отдельных файлах
-(`training_guide.md`, разделы ТЗ), здесь — сжато со ссылками, чтобы не
-дублировать по три раза.
+Этот документ объединяет всё в один порядок действий. Детали по узбекским
+языковым пакетам OCR — в разделах ТЗ, здесь — сжато.
 
 > **Всё в Docker, без Python на компьютере?** Это отдельный сценарий — `docs/DOCKER.md` (`docker compose build` →
 > `docker compose up -d`: таблицы, папки и первый администратор создаются сами). Ниже — запуск API и воркера на хосте
@@ -56,8 +54,7 @@ python -m pip install --upgrade pip
 ```
 
 **Сначала PyTorch с поддержкой вашей GPU** (иначе следующий шаг поставит
-случайную версию torch без Blackwell-поддержки — см. `training_guide.md`,
-раздел 4, если появятся ошибки):
+случайную версию torch без Blackwell-поддержки; проверка — `python -m scripts.preflight`):
 
 ```powershell
 pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
@@ -122,16 +119,10 @@ python -m scripts.create_user --username admin --role admin
 
 ---
 
-## 5. Веса детектора (можно пропустить прямо сейчас)
+## 5. Веса детектора — больше не нужны
 
-Если вы уже прошли `training_guide.md` — скопируйте `best.pt` в
-`models/detector/sku110k_yolo11n.pt` (путь берётся из `configs/config.yaml`).
-
-Если пока не обучали — **ничего страшного**: `app/worker.py` при старте
-попытается загрузить YOLO по этому пути, не найдёт файл и автоматически
-откатится на `HeuristicContourDetector` (эвристика на контурах OpenCV, без
-весов) с предупреждением в лог. Систему можно полностью прогнать end-to-end
-уже сегодня — просто детекция будет грубой, а не точной.
+Детектора полок в программе нет с 2026-11-29: «Узнать товар» его не вызывал (`docs/DETECTOR_LICENSE_2026-11-29.md`).
+Файл весов искать и обучать не нужно.
 
 ---
 
@@ -143,18 +134,10 @@ python -m scripts.create_user --username admin --role admin
 python -m scripts.preflight
 ```
 Она проверяет: версию Python, установленные пакеты, настройки, **видеокарту и сборку PyTorch** (RTX 5060 = Blackwell
-требует PyTorch с `cu128`, иначе ошибка проявится только при первом вычислении), Tesseract и языки, веса детектора и
+требует PyTorch с `cu128`, иначе ошибка проявится только при первом вычислении), Tesseract и языки, веса
 эмбеддера, доступность Postgres и Redis, таблицы, администратора, магазины, каталог, запись в папку фото и место на диске.
 `[FAIL]` — блокирует запуск (в подсказке под строкой — что сделать); `[WARN]` — запуск возможен, но с ограничением
-(например, без весов YOLO будет грубая эвристика). Ничего в БД не изменяет. Код возврата 1 при любом `[FAIL]`.
-
-## 5б. Детектор товаров на ваших фото
-
-Без обученных весов работает запасная эвристика, годная только для простого макета (коробки на светлом фоне с зазорами). Видит ли ваш
-обученный детектор товар на ваших фото, проверяет `python -m ml.probe_detector --photos data/probe --out data/probe_out` (в Docker:
-`docker compose run --rm --no-deps api python -m ml.probe_detector --photos data/probe --out data/probe_out`; фото — в `data\probe`,
-результаты — таблица, `report.csv` и фото с рамками в `data\probe_out`). Чтобы обучить детектор на своих фото — `docs/detector_quickstart.md` (съёмка -> черновая разметка -> правка -> обучение -> оценка;
-команды `python -m ml.detector_kit preannotate|split|check|train|evaluate`).
+(например, модель поиска по виду ещё не скачана). Ничего в БД не изменяет. Код возврата 1 при любом `[FAIL]`.
 
 ## 6. Запуск приложения
 
@@ -304,14 +287,13 @@ python -m scripts.make_shortcut        # один раз: создаст на р
 * **Мешает LM Studio:** если LM Studio держит в видеопамяти ту же модель, две копии не помещаются в 8 ГБ и ответ идёт
   около 10 с. LM Studio больше не нужна — закройте её или выгрузите модель (`lms unload --all`).
 
-### Воркер не стартует или «не готов» (проверка после обновления OpenCV/детектора)
+### Воркер не стартует или «не готов» (проверка после обновления OpenCV)
 
 | Что видите | Что значит | Что делать |
 |---|---|---|
 | `docker compose ps`: воркер перезапускается; в `docker compose logs worker` — «Воркер не может стать готовым: OpenCV: …» | неисправный OpenCV (нет `CascadeClassifier`, версия 5.x, две сборки) | пересоберите образ без кэша: `docker compose build --no-cache api`, затем `docker compose up -d`; проверка: `docker compose exec worker python -m scripts.check_opencv` |
-| …«файл весов детектора не найден: …sku110k_yolo11n.pt» | нет файла модели YOLO | положите файл в `models\detector\`; для временной демонстрации без него — `ALLOW_HEURISTIC_DETECTOR=1` в `.env` (качество низкое!) |
 | воркер `unhealthy`, в логе таблица «Компоненты распознавания» со строкой `СБОЙ` | не поднялся обязательный компонент (причина в строке) | исправьте причину из строки; задачи распознавания до этого отклоняются с понятным сообщением, а не «успешно» |
-| в таблице `ЗАМЁН` у детектора/эмбеддера | включён осознанный обход (`ALLOW_HEURISTIC_DETECTOR` / `ALLOW_DEBUG_EMBEDDER`) | результаты ненадёжны — для работы уберите флаг и почините причину |
+| в таблице `ЗАМЁН` у эмбеддера | включён осознанный обход (`ALLOW_DEBUG_EMBEDDER`) | результаты ненадёжны — для работы уберите флаг и почините причину |
 
 ### Если «Добавить товар» или «Узнать товар» не работают
 
@@ -333,9 +315,7 @@ python -m scripts.make_shortcut        # один раз: создаст на р
 2. `python -m venv .venv` → активировать → torch с cu128 → `pip install -r requirements.txt`
 3. `docker compose up -d db redis`, затем **`python -m scripts.preflight`** — исправьте все `[FAIL]`
 4. `python -m scripts.seed_catalog`, затем `python -m scripts.create_user --username admin --role admin`
-5. (опционально сейчас) обучить детектор — `training_guide.md`, скопировать веса
-6. Два терминала: `uvicorn app.main:app --reload` и `celery -A app.worker.celery_app worker --pool=solo`
-7. Добавить хотя бы 1 реальный товар — страница `/ui/products.html` или `scripts/add_product_from_local_file.py`
-8. Войти (`/auth/login` или Swagger `/docs` → Authorize), открыть `/ui/identify.html` и показать товар камере
-9. Проверить, видит ли детектор товар на ваших фото — `python -m ml.probe_detector` (п. 5б)
-10. Телефон — п. 6.5; запуск одним щелчком — п. 6.7
+5. Два терминала: `uvicorn app.main:app --reload` и `celery -A app.worker.celery_app worker --pool=solo`
+6. Добавить хотя бы 1 реальный товар — страница `/ui/products.html` или `scripts/add_product_from_local_file.py`
+7. Войти (`/auth/login` или Swagger `/docs` → Authorize), открыть `/ui/identify.html` и показать товар камере
+8. Телефон — п. 6.5; запуск одним щелчком — п. 6.7

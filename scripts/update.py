@@ -444,6 +444,19 @@ def prune_backups(target: Path, keep: int = KEEP_BACKUPS) -> None:
         shutil.rmtree(old, ignore_errors=True)
 
 
+def packages_changed(before: str | None, after: str | None) -> bool:
+    """Менялись ли пакеты Python. Нет отметки «пакеты установлены» — замена прервалась на середине (возможно, ещё в
+    прошлый раз): файл тогда мог и не измениться, а пакеты всё равно нужно вернуть."""
+    if after != before:
+        return True
+    if after is None:                                      # установщик здесь не запускался и ничего не менял
+        return False
+    try:
+        return not json.loads(after).get("requirements")
+    except (ValueError, AttributeError):
+        return True
+
+
 def _read_text(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8")
@@ -550,9 +563,11 @@ def run(opts: Options, d: Deps | None = None) -> int:
         except OSError as exc:
             out(f"Вернуть не получилось: {exc}\nПрежние файлы и база лежат в папке {snap} — позвоните продавцу программы.")
             return 1
-        if _read_text(target / STATE_REL) != state_before:
-            out("  пакеты Python менялись — возвращаю прежние (может занять время)...")
-            d.run(install_argv(target, opts, models=False), cwd=str(target))
+        if packages_changed(state_before, _read_text(target / STATE_REL)):
+            out("  пакеты Python менялись — возвращаю прежние (может занять время, нужен интернет)...")
+            if d.run(install_argv(target, opts, models=False), cwd=str(target)).returncode != 0:
+                out("  ВНИМАНИЕ: поставить и проверить прежние пакеты не получилось. Подключите интернет и запустите "
+                    f"«Установить.bat» в папке {target} — до этого может не читаться штрихкод.")
         out("\n" + "=" * 60 + "\n  ОБНОВЛЕНИЕ НЕ УСТАНОВЛЕНО — работает прежняя версия\n" + "=" * 60)
         out("Сообщите продавцу программы, что было написано выше. Данные магазина не изменились.")
         restart()

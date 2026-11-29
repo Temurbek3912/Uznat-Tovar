@@ -41,14 +41,15 @@ def test_packages_missing_required_is_fail_with_pip_hint_and_optional_is_warn():
     assert "torch" in res.detail and "psycopg[binary]" in res.hint
 
 
-def test_shelf_detector_and_spare_db_driver_are_optional():
-    """«Узнать товар» работает без детектора полок (ultralytics) и без запасного драйвера psycopg2 — не [FAIL]."""
+def test_spare_db_driver_is_optional():
+    """Программа работает без запасного драйвера psycopg2 — не [FAIL]. Пакет детектора полок больше не проверяется."""
     def importer(name):
-        if name in ("ultralytics", "psycopg2"):
+        if name == "psycopg2":
             raise ImportError(name)
         return "1"
     res, missing = check_packages(importer)
-    assert res.status == WARN and missing == {"ultralytics", "psycopg2"}
+    assert res.status == WARN and missing == {"psycopg2"}
+    assert "ultralytics" not in {p[0] for p in pf.PACKAGES}
 
     def importer_opt(name):
         if name == "faiss":
@@ -94,14 +95,13 @@ def test_tesseract_missing_binary_missing_languages_and_ok():
 
 
 def test_weights_variants():
-    base = dict(detector_path="models/detector/y.pt", embedder_path="models/embedder/ft", hub_model="facebook/dinov2-base")
-    res = check_weights(detector_exists=True, detector_path=base["detector_path"], embedder_dir_exists=True,
-                        embedder_path=base["embedder_path"], hub_model=base["hub_model"], hub_cached=False)
-    assert [r.status for r in res] == [OK, OK]
-    res = check_weights(False, base["detector_path"], False, base["embedder_path"], base["hub_model"], True)
-    assert [r.status for r in res] == [WARN, OK] and "эвристика" in res[0].detail and "уже скачана" in res[1].detail
-    res = check_weights(False, base["detector_path"], False, base["embedder_path"], base["hub_model"], False)
-    assert res[1].status == WARN and "интернет" in res[1].hint
+    path, hub = "models/embedder/ft", "facebook/dinov2-base"
+    res = check_weights(embedder_dir_exists=True, embedder_path=path, hub_model=hub, hub_cached=False)
+    assert [r.status for r in res] == [OK] and res[0].detail == path
+    res = check_weights(False, path, hub, True)
+    assert [r.status for r in res] == [OK] and "уже скачана" in res[0].detail
+    res = check_weights(False, path, hub, False)
+    assert [r.status for r in res] == [WARN] and "интернет" in res[0].hint
 
 
 def test_parse_host_port_and_tcp_check():
@@ -152,7 +152,7 @@ def test_hf_cache_detection(tmp_path):
 def _settings(**kw):
     base = dict(environment="development", database_url="postgresql://u:p@localhost:5432/db",
                 queue_broker_url="redis://localhost:6379/0", media_root="data",
-                detector=NS(weights_path="models/detector/y.pt"), embedder=NS(weights_path="models/embedder/ft"))
+                embedder=NS(weights_path="models/embedder/ft"))
     base.update(kw)
     return NS(**base)
 
@@ -162,7 +162,7 @@ def _probes(**over):
         python_version=(3, 12, 3), importer=lambda n: "1", which=lambda n: "/usr/bin/tesseract",
         connector=lambda h, p, t: None, load_settings=lambda: _settings(),
         get_ocr_languages=lambda: ["eng", "rus", "uzb", "uzb_cyrl"],
-        path_exists=lambda p: True, dir_exists=lambda p: True, disk_free=lambda p: 100 * 1024 ** 3,
+        dir_exists=lambda p: True, disk_free=lambda p: 100 * 1024 ** 3,
         write_probe=lambda p: None,
         db_state=lambda s: DbState(True, "", set(pf.EXPECTED_TABLES), 1, 1, 10),
         hub_cached=lambda m: True, torch_module=lambda: FakeTorch(), project_root=Path("/proj"),

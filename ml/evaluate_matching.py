@@ -3,11 +3,10 @@
 
     python -m ml.evaluate_matching --images shelf_photos --labels shelf_photos --classes classes.txt
 
-Входные данные — те же фото, что для детектора, но размеченные по товарам: YOLO-файлы `имя.txt`, где номер класса — это строка в
+Входные данные — фото, размеченные по товарам: файлы `имя.txt` (строка — «класс cx cy w h»), где номер класса — это строка в
 `classes.txt` (один артикул на строку, артикулы такие же, как в каталоге). Товар, которого нет в каталоге, называйте в классах
 `unknown` (или любым артикулом, отсутствующим в каталоге) — на них проверяется, не принимает ли система чужое за свой товар.
-Рамки берутся ИЗ РАЗМЕТКИ («идеальный детектор»): так качество распознавания отделено от качества детекции (её меряет
-`python -m ml.detector_kit evaluate`). Кроп режется той же функцией, что и в боевом пайплайне.
+Рамки берутся ИЗ РАЗМЕТКИ: детектора полок в программе нет. Кроп режет общая функция crop_box (app/pipeline/imageio.py).
 
 Что считает: точность первого кандидата (top-1) и попадание в тройку (top-3); таблицу «порог совпадения × запас» с долей
 авто-принятых, точностью принятых и долей уверенных ОШИБОК; рекомендованную рабочую точку при заданной целевой точности;
@@ -37,6 +36,7 @@ MIN_SAMPLES_WARN = 100
 MIN_ACCEPTED_WARN = 30
 DEFAULT_TARGET_PRECISION = 0.98
 DEFAULT_MATCH_GRID = tuple(round(0.30 + 0.01 * i, 2) for i in range(66))        # 0.30 .. 0.95
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 DEFAULT_MARGIN_GRID = (0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.15)
 
 
@@ -166,6 +166,51 @@ def score_distributions(samples: Sequence[Sample], id_to_sku: dict[str, str]) ->
 # --------------------------------------------------------------------------- сбор выборки из фото
 
 
+@dataclass(frozen=True)
+class LabelBox:
+    cx: float
+    cy: float
+    w: float
+    h: float
+    cls: int = 0
+
+
+def parse_label_text(text: str, n_classes: int = 1) -> tuple[list[LabelBox], list[str]]:
+    """Разбор .txt разметки одного фото -> (рамки, ошибки с номерами строк). Пустой файл — допустим (фото без товаров)."""
+    boxes: list[LabelBox] = []
+    errors: list[str] = []
+    for no, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 5:
+            errors.append(f"строка {no}: ожидалось 5 чисел (класс cx cy w h), найдено {len(parts)}"
+                          + (" — похоже на формат с полигонами/ключевыми точками" if len(parts) > 5 else ""))
+            continue
+        try:
+            cls = int(parts[0])
+            cx, cy, w, h = (float(p) for p in parts[1:])
+        except ValueError:
+            errors.append(f"строка {no}: не числа ({line[:40]})")
+            continue
+        if not 0 <= cls < n_classes:
+            errors.append(f"строка {no}: класс {cls} вне диапазона 0..{n_classes - 1}")
+        elif w <= 0 or h <= 0:
+            errors.append(f"строка {no}: нулевая или отрицательная ширина/высота")
+        elif not all(0.0 <= v <= 1.0 for v in (cx, cy, w, h)):
+            errors.append(f"строка {no}: значения должны быть от 0 до 1 (похоже, координаты в пикселях, а не нормированные)")
+        elif cx - w / 2 < -1e-3 or cx + w / 2 > 1 + 1e-3 or cy - h / 2 < -1e-3 or cy + h / 2 > 1 + 1e-3:
+            errors.append(f"строка {no}: рамка выходит за границы кадра")
+        else:
+            boxes.append(LabelBox(cx, cy, w, h, cls))
+    return boxes, errors
+
+
+def label_to_xyxy(b: LabelBox, width: int, height: int) -> tuple[float, float, float, float]:
+    return ((b.cx - b.w / 2) * width, (b.cy - b.h / 2) * height, (b.cx + b.w / 2) * width, (b.cy + b.h / 2) * height)
+
+
 def read_classes(path: Path) -> list[str]:
     names = [ln.strip() for ln in path.read_text(encoding="utf-8-sig").splitlines()]
     return [n for n in names if n]
@@ -176,7 +221,6 @@ def collect_samples(images_dir: Path, labels_dir: Path, classes: list[str], sku_
                     batch: int = 32) -> tuple[list[Sample], list[str]]:
     """-> (выборка, предупреждения). Рамки — из разметки; класс не из каталога и «unknown» -> товар не из каталога."""
     from app.pipeline.imageio import crop_box, load_rgb
-    from ml.detector_kit import IMAGE_EXTS, parse_label_text, yolo_to_xyxy
 
     warnings: list[str] = []
     pending: list[tuple[np.ndarray, str | None, str]] = []
@@ -191,7 +235,7 @@ def collect_samples(images_dir: Path, labels_dir: Path, classes: list[str], sku_
         h, w = rgb.shape[:2]
         for i, b in enumerate(boxes):
             name = classes[b.cls]
-            x1, y1, x2, y2 = yolo_to_xyxy(b, w, h)
+            x1, y1, x2, y2 = label_to_xyxy(b, w, h)
             crop = crop_box(rgb, x1, y1, x2, y2)
             if min(crop.shape[:2]) < 8:
                 warnings.append(f"{img.name}#{i}: рамка слишком мелкая — пропущена")
@@ -297,7 +341,7 @@ def write_sweep_csv(points: Sequence[Point], path: Path) -> None:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--images", required=True)
-    ap.add_argument("--labels", required=True, help="папка с YOLO-разметкой по товарам (часто та же, что с фото)")
+    ap.add_argument("--labels", required=True, help="папка с разметкой по товарам (файлы .txt, часто та же, что с фото)")
     ap.add_argument("--classes", help="classes.txt: артикул на строку; по умолчанию <labels>/classes.txt")
     ap.add_argument("--manifest", default="models/index/import_manifest.json", help="манифест импорта каталога (артикул -> product_id)")
     ap.add_argument("--target-precision", type=float, default=DEFAULT_TARGET_PRECISION)

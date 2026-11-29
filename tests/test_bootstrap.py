@@ -91,7 +91,7 @@ def test_ensure_directories_creates_missing_and_reports_only_new(tmp_path):
 
 
 def test_runtime_dirs_cover_snapshots_index_weights_and_logs():
-    assert {"data", "logs", "models/index", "models/detector", "models/embedder"} <= set(bs.RUNTIME_DIRS)
+    assert {"data", "logs", "models/index", "models/embedder"} <= set(bs.RUNTIME_DIRS)
 
 
 # ------------------------------------------------------------------ ожидание БД

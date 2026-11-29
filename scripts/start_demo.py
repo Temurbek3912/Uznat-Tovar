@@ -442,20 +442,6 @@ def _tunnel_hints(root: Path) -> list[str]:
     return [ln.strip() for ln in text.splitlines() if "login.tailscale.com" in ln][:3]
 
 
-def detector_notice(settings, root: Path) -> str | None:
-    """Предупреждение, если обученных весов детектора нет. Воркер в этом случае МОЛЧА (только строка в logs/worker.log)
-    переключается на грубую эвристику — демо «работает», но результаты плохи, и без этой строки причина неочевидна."""
-    cfg = getattr(settings, "detector", None)
-    path = getattr(cfg, "weights_path", None) if cfg is not None else None
-    hint = "Обучите детектор на своих фото полки: docs/detector_quickstart.md"
-    if not path:
-        return f"ВНИМАНИЕ: детектор не настроен (models.detector в config.yaml) — будет грубая эвристика, годная только для простого макета. {hint}"
-    full = Path(path) if Path(path).is_absolute() else root / path
-    if full.is_file():
-        return None
-    return f"ВНИМАНИЕ: нет файла весов детектора ({path}) — будет работать грубая эвристика, годная только для простого макета. {hint}"
-
-
 def _print_qr(d: Deps, url: str) -> None:
     qr = d.render_qr(url)
     if qr:
@@ -467,7 +453,7 @@ def _print_qr(d: Deps, url: str) -> None:
         d.out("(QR-код не показан: pip install qrcode)")
 
 
-def _show_addresses(d: Deps, port: int, no_browser: bool, notice: str | None = None, tls: bool = False,
+def _show_addresses(d: Deps, port: int, no_browser: bool, tls: bool = False,
                     public_url: str = "", child_env: dict | None = None) -> None:
     out = d.out
     scheme = "https" if tls else "http"
@@ -510,8 +496,6 @@ def _show_addresses(d: Deps, port: int, no_browser: bool, notice: str | None = N
         out(f"\nПЕРВЫЙ ВХОД ({setup.get('username')}): придумайте ПИН-код на этой странице (действует 30 минут):\n\n    {setup_url}\n")
     else:
         out("Забыли ПИН? Запустите «Забыли ПИН.bat» в папке программы.")
-    if notice:
-        out("\n" + notice)
     out("Остановить: Ctrl+C в этом окне (или просто закройте его).")
     if not no_browser:
         try:
@@ -577,9 +561,6 @@ def run(opts: Options, deps: Deps | None = None, services: list[Service] | None 
     except Exception as exc:        # noqa: BLE001
         out(f"Предупреждение: настройки не загрузились ({exc.__class__.__name__}: {exc}); проверка Postgres/Redis пропущена.")
         settings = None
-    notice = None      # детектор полок «Узнать товар» не нужен (документ 07, §3.1): предупреждение о его весах больше не показывается
-    if notice:
-        out(notice)
     status_file = d.root / "logs" / "worker_status.json"
     child_env = {**d.environ, "ML_STATUS_FILE": str(status_file)}     # где воркер скажет «модели загружены» (ждём его ниже)
     vision = None
@@ -619,10 +600,10 @@ def run(opts: Options, deps: Deps | None = None, services: list[Service] | None 
     customer_port = apply_public_plan(plan, d, opts, settings, child_env)
     services = services if services is not None else service_commands(d.python, opts.port, d.platform, tls, customer_port)
     services = with_tunnel(services, plan, customer_port) + ([vision] if vision else [])
-    return _launch(opts, d, services, child_env, status_file, tls, notice, public_url=plan.shop_url if customer_port else "")
+    return _launch(opts, d, services, child_env, status_file, tls, public_url=plan.shop_url if customer_port else "")
 
 
-def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, status_file: Path, tls, notice=None,
+def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, status_file: Path, tls,
             public_url: str = "") -> int:
     """Запуск служб, ожидание готовности API и моделей, адреса и QR, остановка по Ctrl+C (общая часть обоих режимов)."""
     out = d.out
@@ -679,7 +660,7 @@ def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, st
 
         write_run_mode(lite=opts.lite, port=opts.port, scheme="https" if tls else "http",
                        database_url=child_env.get("DATABASE_URL"), path=d.root / "data" / "run_mode.json")
-        _show_addresses(d, opts.port, opts.no_browser, notice, tls=bool(tls), public_url=public_url, child_env=child_env)
+        _show_addresses(d, opts.port, opts.no_browser, tls=bool(tls), public_url=public_url, child_env=child_env)
         reported: set = set()
         while True:
             d.sleep(1.0)

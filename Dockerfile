@@ -34,7 +34,7 @@ RUN if [ -f constraints.txt ]; then \
         pip install -r requirements.txt -c constraints-opencv.txt; \
     fi
 
-# ultralytics объявляет зависимость opencv-python (сборка с GUI) — она оказывается рядом с opencv-python-headless, и обе пишут
+# Если какой-то пакет притянет opencv-python (сборка с GUI), она окажется рядом с opencv-python-headless, и обе пишут
 # в одну папку cv2/. Оставляем РОВНО одну сборку — headless (<5): сначала удаляем все, затем ставим её без зависимостей.
 RUN pip uninstall -y opencv-python opencv-contrib-python opencv-python-headless opencv-contrib-python-headless \
     && pip install --no-deps -c constraints-opencv.txt "opencv-python-headless>=4.9,<5"

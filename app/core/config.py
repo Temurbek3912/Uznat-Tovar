@@ -32,14 +32,6 @@ def resolve_project_path(relative_or_absolute: str) -> Path:
     return p if p.is_absolute() else PROJECT_ROOT / p
 
 
-class DetectorConfig(BaseModel):
-    name: str
-    weights_path: str
-    confidence_threshold: float = 0.35
-    iou_threshold: float = 0.5
-    max_detections: int = 1000      # потолок рамок на кадр: у Ultralytics умолчание 300, а на плотной полке SKU-110K бывает до ~700
-
-
 class EmbedderConfig(BaseModel):
     name: str
     weights_path: str
@@ -218,8 +210,7 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = 20.0
 
     # ML-конфиги подтягиваются из YAML (см. load_yaml_config), но могут быть
-    # переопределены через ENV вида MODELS__DETECTOR__CONFIDENCE_THRESHOLD=0.4
-    detector: DetectorConfig | None = None
+    # переопределены через ENV вида MODELS__MATCHER__MATCH_THRESHOLD=0.84
     embedder: EmbedderConfig | None = None
     matcher: MatcherConfig | None = None
     osa: OSAConfig | None = None
@@ -313,7 +304,6 @@ def get_settings() -> Settings:
         naming_kind_min_score: float = naming.get("kind_min_score", Settings.model_fields["naming_kind_min_score"].default)
 
     return _SettingsWithYamlDefaults(
-        detector=DetectorConfig(**models["detector"]) if "detector" in models else None,
         embedder=EmbedderConfig(**models["embedder"]) if "embedder" in models else None,
         matcher=_matcher_config(models),
         osa=OSAConfig(**osa) if osa else None,

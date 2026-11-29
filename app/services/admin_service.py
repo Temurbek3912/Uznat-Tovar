@@ -37,7 +37,7 @@ def settings_view(settings) -> list[dict]:
     def get(obj, name, default=None):
         return getattr(obj, name, default) if obj is not None else default
 
-    detector, matcher = get(settings, "detector"), get(settings, "matcher")
+    matcher = get(settings, "matcher")
     items = [
         ("environment", "Режим работы", get(settings, "environment"), ".env: ENVIRONMENT (production отключает /docs)"),
         ("app_timezone", "Часовой пояс", get(settings, "app_timezone"), ".env: APP_TIMEZONE"),
@@ -47,7 +47,6 @@ def settings_view(settings) -> list[dict]:
         ("auth_max_failed_logins_per_ip", "Неудачных входов на IP до блокировки", get(settings, "auth_max_failed_logins_per_ip"), "config.yaml: auth"),
         ("auth_lockout_window_minutes", "Окно блокировки входа, мин", get(settings, "auth_lockout_window_minutes"), "config.yaml: auth"),
         ("media_root", "Папка фото", get(settings, "media_root"), ".env / config.yaml: app.media_root"),
-        ("detector_confidence", "Порог уверенности детектора", get(detector, "confidence_threshold"), "config.yaml: models.detector"),
         ("matcher_margin", "Запас различимости матчера", get(matcher, "margin_threshold"), "config.yaml: models.matcher (подбирается ml.evaluate_matching)"),
         ("matcher_twin", "Порог двойника (похожие фото в каталоге -> «похоже»)", get(matcher, "twin_threshold"), "config.yaml: models.matcher (ml.check_twins)"),
         ("matcher_strict", "Строгий режим «Узнать товар»", get(matcher, "strict"), "config.yaml: models.matcher.strict"),

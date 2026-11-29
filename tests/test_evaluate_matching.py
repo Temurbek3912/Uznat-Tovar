@@ -230,3 +230,35 @@ def test_parser_defaults_match_the_documentation():
     ns = em.build_parser().parse_args(["--images", "a", "--labels", "b"])
     assert ns.target_precision == 0.98 and ns.manifest == "models/index/import_manifest.json" and ns.classes is None
     assert (em.DEFAULT_MATCH_GRID[0], em.DEFAULT_MATCH_GRID[-1]) == (0.30, 0.95)
+
+
+# ----------------------------------------------------------------------- чтение разметки (перенесено из ml/detector_kit.py)
+
+def test_parse_label_valid_empty_and_blank_lines():
+    boxes, errs = em.parse_label_text("0 0.5 0.5 0.2 0.4\n\n  \n0 0.1 0.1 0.1 0.1\n")
+    assert errs == [] and boxes[0] == em.LabelBox(0.5, 0.5, 0.2, 0.4, 0) and len(boxes) == 2
+    assert em.parse_label_text("") == ([], []) and em.parse_label_text("\n\n") == ([], [])
+    assert em.parse_label_text("2 0.5 0.5 0.1 0.1", n_classes=3)[0][0].cls == 2
+
+
+def test_parse_label_reports_each_kind_of_mistake_with_line_numbers():
+    text = "\n".join([
+        "0 0.5 0.5 0.2",                       # 1: мало полей
+        "0 0.1 0.2 0.3 0.4 0.5 0.6 0.7",       # 2: полигон
+        "a b c d e",                            # 3: не числа
+        "1 0.5 0.5 0.1 0.1",                    # 4: класс вне диапазона
+        "0 0.5 0.5 0 0.1",                      # 5: нулевая ширина
+        "0 320 240 50 80",                      # 6: пиксели вместо долей
+        "0 0.95 0.5 0.2 0.2",                   # 7: выходит за кадр
+        "0 0.5 0.5 0.2 0.2",                    # 8: верная
+    ])
+    boxes, errs = em.parse_label_text(text)
+    assert boxes == [em.LabelBox(0.5, 0.5, 0.2, 0.2, 0)] and len(errs) == 7
+    for err, (no, what) in zip(errs, enumerate(("ожидалось 5 чисел", "полигонами", "не числа", "класс 1 вне диапазона", "нулевая",
+                                                "пиксел", "за границы"), start=1)):
+        assert err.startswith(f"строка {no}:") and what in err
+
+
+def test_label_to_xyxy_turns_fractions_into_pixels():
+    box = em.parse_label_text("0 0.3 0.4 0.5 0.4")[0][0]
+    assert [round(v, 6) for v in em.label_to_xyxy(box, 200, 100)] == [10, 20, 110, 60]

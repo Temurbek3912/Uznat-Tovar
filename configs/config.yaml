@@ -29,12 +29,6 @@ auth:
   require_secure_transport: true    # пароли, коды и токены — только по HTTPS или через VPN (решение владельца 2026-11-08, документ 18, §14)
 
 models:
-  detector:
-    name: "sku110k-yolo11n"
-    weights_path: "models/detector/sku110k_yolo11n.pt"   # обученная на SKU-110K YOLO11n: ищет РАМКИ товаров, не название/бренд/штрих-код
-    confidence_threshold: 0.35
-    iou_threshold: 0.5
-    max_detections: 1000        # плотная полка SKU-110K — до ~700 объектов; умолчание Ultralytics (300) обрезало бы результат
   embedder:
     # Модель поиска по виду выбирается по name (app/pipeline/embedder.create_embedder): «siglip…» — SigLIP 2, иначе DINOv2.
     # SigLIP 2 ВКЛЮЧЁН с согласия владельца 2026-11-18; копия до переключения — D:\uznat_tovar\backups-siglip-switch-2026-11-18.

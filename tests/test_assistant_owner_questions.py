@@ -242,3 +242,58 @@ def test_a_price_line_that_is_not_found_is_shown_not_lost(Shop):
     reply = _ask(Shop, FakeModel(), "сникерсу 7500, бонаква 12500")
     assert [r["sku"] for r in reply.proposal["rows"]] == ["SNICK"]
     assert [n["name"] for n in reply.proposal["new"]] == ["бонаква"] and reply.proposal["new"][0]["price"] == 12500
+
+
+def test_uzbek_price_request_is_parsed_by_the_program(Shop):
+    """Понятную целиком просьбу о цене готовит программа, модель не вызывается (2026-11-29)."""
+    for said, lang, sku, price in (
+            ("Кока-кола нархини 9500 қилинг", "uz-Cyrl", "COLA", 9500),
+            ("Нутелла нархини 1000 га камайтиринг", "uz-Cyrl", "NUT", 44000),
+            ("Принглс нархини 34 минг сўм қилинг", "uz-Cyrl", "PRING", 34000),
+            ("Pepsi 1,5 l narxini 15 500 soʻm qilib qoʻying", "uz", "PEPSI", 15500),
+            ("Nutella narxini 10 foizga oshiring", "uz", "NUT", 49500)):
+        model = FakeModel()
+        reply = _ask(Shop, model, said, lang)
+        assert not model.calls and reply.proposal and reply.proposal["sku"] == sku, said
+        assert reply.proposal["changes"] == {"price": price}, said
+
+
+def test_uzbek_price_of_all_products_is_never_one_product(Shop):
+    for said, lang, change, value, skus in (
+            ("Coca-Cola mahsulotlari narxini 5% ga tushiring", "uz", "price_percent", -5, {"COLA", "FANTA"}),
+            ("Кока-Кола маҳсулотларининг нархини 300 сўмга туширинг", "uz-Cyrl", "price_add", -300, {"COLA", "FANTA"}),
+            ("Barcha gazaklar narxini 12000 soʻm qiling", "uz", "price_set", 12000, {"PRING"})):
+        model = FakeModel()
+        card = _ask(Shop, model, said, lang).proposal
+        assert not model.calls and card and card["kind"] == "bulk", said
+        assert (card["change"], card["value"]) == (change, value), said
+        assert {r["sku"] for r in card["rows"]} == skus, said
+
+
+def test_one_product_price_card_is_refused_when_all_products_are_meant(Shop):
+    """Разбор программы не подошёл (русский, английский) — карточку цены одного товара всё равно не пропускает проверка."""
+    from app.services.assistant_tools import ToolError  # noqa: PLC0415
+    with Shop() as db:
+        for said in ("Снизь на 5% цены на все товары Coca-Cola", "Lower prices of all Coca-Cola products by 300"):
+            with pytest.raises(ToolError):
+                A.command_check(db, "propose_update", {"product": "COLA", "field": "price", "value": 8550},
+                                [{"role": "user", "content": said}], [])
+    assert not any(C.every_said(s) for s in ("Поставь фанте всего 9000", "всё-таки поставь фанте 9000", "фанте 9000 и всё"))
+
+
+def test_unclear_uzbek_price_requests_are_left_to_the_model(Shop):
+    with Shop() as db:
+        for said in ("Фанта нархини 9000 қилманг", "Fanta va Pepsi narxini 9000 qiling", "uning narxini 9000 qiling",
+                     "narxini 500 ga oshiring", "Fanta emas Pepsi narxini 9000 qiling", "Fanta narxini 9.500 qiling",
+                     "Fanta narxini 10% ga oʻzgartiring", "Sprite narxini 9000 qiling", "Ichimlik narxini 9000 qiling",
+                     "Barcha Coca-Cola 0,5 l narxini 9000 qiling", "Молоко нархини 500 га оширинг",
+                     "Fanta narxini 9000 qiling?"):
+            assert A.uz_price_meant(db, [{"role": "user", "content": said}]) is None, said
+
+
+def test_do_not_change_is_not_a_request():
+    for said in ("Фанта нархини 9000 қилманг", "Не ставь цену фанты 9000", "Pepsi narxini 15000 qilsak boʻladimi?"):
+        assert not C.wants_change(said), said
+    for said in ("Fanta narxini 9000 emas, 9500 qiling", "Не ставь 9000, поставь цену фанты 9500", "Fanta narxi 9000",
+                 "Pepsi narxini 15000 qila olasizmi?"):
+        assert C.wants_change(said), said

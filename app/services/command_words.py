@@ -72,12 +72,26 @@ _ASK_WORD = ("skolk", "skok", "pochem", "qancha", "necha", "how", "kak", "what")
 _PRICE_NUMBER = re.compile(r"\d[\d  ]{2,}|\d+\s*(?:тыс|тыщ|ming|минг|k\b)", re.I)
 
 
+# «Pepsi narxini 15000 qilsak boʻladimi?» («можно ли нам сделать…») — владелец советуется, а не просит.
+_UZ_MAY_WE = re.compile(r" \w+(?:sam|sak) boladimi ")
+
+
+def refused(said: str | None) -> bool:
+    """«Фанта нархини 9000 қилманг», «не ставь цену 9000» — просьба НЕ менять: число и слово «цена» тут не новая цена
+    (контрольный набор 2026-11-29: была карточка 9000). Глагол без «не» в той же реплике wants_change находит раньше."""
+    words = re.findall(r"[a-z0-9]+", latin(said or ""))
+    return any(_UZ_NO.search(w) or (n and words[n - 1] in ("ne", "nelzya") and w.startswith(_CHANGE + _MORE_CHANGE + ("stav", "menya", "delay")))
+               for n, w in enumerate(words))
+
+
 def wants_change(said: str | None) -> bool:
     """В реплике владельца есть просьба что-то изменить (глагол изменения, «в архив», «закончился», «новый товар»…) или
     новая цена без вопроса («Barcha ichimliklar narxi 8 ming», «Нутелла теперь стоит 46 тысяч»)."""
+    if _UZ_MAY_WE.search(_text(said)):
+        return False
     if _has(said, _CHANGE + _MORE_CHANGE + _STOCK + _ARCHIVE + _RESTORE):
         return True
-    if not said or _QUESTION.search(said) or not _NUMBER.search(said):
+    if not said or _QUESTION.search(said) or not _NUMBER.search(said) or refused(said):
         return False
     if _has(said, _PRICE_WORD):
         return True
@@ -135,6 +149,15 @@ def copy_said(said: str | None) -> bool:
 
 def all_said(said: str | None) -> bool:
     return _has(said, _ALL)
+
+
+_EVERY = re.compile(r" (?:vse(?! (?:taki|zhe|ravno|esche|eshche|eshchyo) )(?= \w)|vseh|vsem|barcha|hamma|butun|all|every|"
+                    r"(?:mahsulot|tovar)lari(?:ni|ning)?) ")
+
+
+def every_said(said: str | None) -> bool:
+    """Речь о многих товарах сразу — строже all_said: без «всего 9000», «всё-таки», «и всё» в конце."""
+    return bool(_EVERY.search(_text(said)))
 
 
 # Язык и фон. Глагол не нужен («Qorongʻi rejim», «тёмная тема» — уже просьба), но вопрос («Почему язык узбекский?») — не просьба.

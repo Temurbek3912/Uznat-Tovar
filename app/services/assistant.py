@@ -991,6 +991,10 @@ def command_check(db, name: str, args: dict, history: list[dict], ui: list) -> t
             field, value = "price", str(said_numbers[0])
             args = {**args, "field": "price", "value": said_numbers[0]}
         if field == "price":
+            if command_words.every_said(last):
+                # «Coca-Cola mahsulotlari narxini 5% ga tushiring»: модель через раз готовила цену ОДНОГО товара (2026-11-29).
+                raise ToolError("Владелец меняет цены многих товаров, а не одного: вызови propose_bulk (where=brand или "
+                                "category) или уточни, какие товары менять.")
             try:
                 said_value = abs(float(value.replace(" ", "").replace(" ", "").replace(",", ".").rstrip("%")))
             except ValueError:
@@ -1260,6 +1264,75 @@ def field_meant(db, history: list[dict]) -> tuple[str, dict] | None:
     return "propose_update", {"product": product.sku, "field": phrase[0], "value": phrase[2]}
 
 
+# --- цена по-узбекски: «Кока-кола нархини 9500 қилинг», «Coca-Cola mahsulotlari narxini 5% ga tushiring» (2026-11-29) -----------
+# Живая модель на первую просьбу звала «переименовать» (верно 2 из 8), на вторую через раз меняла один товар вместо бренда.
+# Разбирается только реплика, понятная ЦЕЛИКОМ (товар или «все …» + цена + одно повеление); любое лишнее слово, два товара,
+# «не делайте», неоднозначный товар — решает модель, как раньше. Текст — латиницей (category_words.latin).
+_UZ_PRICE = re.compile(
+    r"^\s*(?P<what>.+?)\s+narhi(?:ni)?\s+(?P<num>\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s*(?P<k>ming)?\s*"
+    r"(?P<pct>%|foiz|protsent)?\s*(?:som|sum)?\s*(?P<to>gacha|ga)?\s+"
+    r"(?:(?P<set>qil|qoy|belgila|ozgartir)|(?P<up>oshir|kotar|qimmatlashtir)|(?P<down>tushir|kamaytir|pasaytir|arzonlashtir))"
+    r"(?:i?ng(?:lar|iz)?|ib\s+(?:qoy|ber)ing(?:lar)?)?\s*[.!]?\s*$")
+_UZ_EVERY = re.compile(r"^(?:(?:barcha|hamma|butun)\s+)?(?P<what>.+?)(?:\s+(?:mahsulot|tovar)lari(?:ning)?)?$")
+_UZ_NOT_ONE = re.compile(r"[,;]\s|\s(?:va|bilan|hamda|i|yoki|emas|faqat|tashqari)\s")
+
+
+def _uz_price(said: str) -> tuple[str, str, float] | None:
+    """Реплика → (о чём, price_set | price_add | price_percent, число со знаком) или None."""
+    match = _UZ_PRICE.match(category_words.latin(said)) if said and "\n" not in said.strip() and "?" not in said else None
+    if not match or _UZ_NOT_ONE.search(f" {match['what']} "):
+        return None
+    value = float(match["num"].replace(" ", "").replace(",", ".")) * (1000 if match["k"] else 1)
+    sign = 1 if match["up"] else -1 if match["down"] else 0
+    if match["pct"]:
+        return (match["what"], "price_percent", sign * value) if sign and value and match["to"] != "gacha" else None
+    if value < 100:                     # «9.500», «9,500» — не угадываем, 9500 это или 9,5
+        return None
+    if sign and match["to"] != "gacha":
+        return match["what"], "price_add", sign * value
+    return match["what"], "price_set", value
+
+
+def _every_target(db, text: str) -> tuple[str, str] | None:
+    """«coca-cola» / «koka-kola» → ("brand", "Coca-Cola"), «gazaklar» → ("category", "Снеки"): название целиком, иначе None."""
+    def sounds(value: str) -> list[str]:
+        return [price_list._sound(w) for w in price_list._tokens(value)]
+    rows = db.query(Product.brand, Product.category).filter(Product.status == PRODUCT_ACTIVE).distinct().all()
+    words = sounds(text)
+    brands = sorted({b for b, _c in rows if b and b != assistant_tools.DEFAULT_BRAND and words and sounds(b) == words})
+    cats = category_words.matching_categories(text, sorted({c for _b, c in rows if c}))
+    if len(brands) == 1 and not cats:
+        return "brand", brands[0]
+    if len(cats) == 1 and not brands and (words == sounds(cats[0]) or all(category_words.groups_of(w) for w in text.split())):
+        return "category", cats[0]
+    return None
+
+
+def uz_price_meant(db, history: list[dict]) -> tuple[str, dict] | None:
+    phrase = _uz_price(_last_said(history))
+    if phrase is None:
+        return None
+    what, change, value = phrase
+    if command_words.every_said(what):
+        target = _every_target(db, _UZ_EVERY.match(what)["what"])
+        return ("propose_bulk", {"where": target[0], "query": target[1], "change": change, "value": value}) if target else None
+    active = db.query(Product).filter(Product.status == PRODUCT_ACTIVE).order_by(Product.sku).all()
+    if command_words.points_back(what) or category_words.matching_categories(
+            what, sorted({p.category for p in active if p.category})):
+        return None                     # «uning narxini …» — товар из разговора; «ichimlik narxini …» — товар или категория?
+    how, found = price_list.find(db, what, active)
+    if how != "found":
+        return None
+    if change != "price_set":
+        try:
+            value = assistant_actions._bulk_after(change, value, found[0])      # та же арифметика, что у массового изменения
+        except (assistant_actions.ActionError, ValueError):
+            return None
+        if value is None:               # цены нет — поднять или снизить нечего, причину скажет price_meant
+            return None
+    return "propose_update", {"product": found[0].sku, "field": "price", "value": value}
+
+
 # «Барча газакларни архивга олинг», «Archive all snacks», «Верни из архива все напитки»: живая модель через раз звала сводку
 # каталога или «товары без цены» вместо propose_bulk (на main «Barcha gazaklarni arxivga oling» — 6 из 8). Все товары одной
 # названной категории или бренда в архив / из архива — карточку готовит программа.
@@ -1442,7 +1515,8 @@ def chat(db, user: CurrentUser, messages, lang: str, settings, http_post=None, c
                          proposal=listed)
     if can_propose:
         # Смена бренда понятна из слов владельца — карточку готовит программа без модели (§10.12).
-        meant = (brand_meant(db, history) or field_meant(db, history) or bulk_status_meant(db, history)
+        meant = (brand_meant(db, history) or field_meant(db, history) or uz_price_meant(db, history)
+                 or bulk_status_meant(db, history)
                  or status_meant(db, history))
         if meant is not None and meant[0] in names:
             try:

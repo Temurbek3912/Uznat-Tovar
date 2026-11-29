@@ -575,10 +575,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--only", default="", help="только фразы с этим текстом")
     ap.add_argument("--out", default="", help="записать подробности в JSON")
     ap.add_argument("--pause", type=float, default=0.0, help="пауза между фразами, с (видеокарта остывает)")
-    ap.add_argument("--set", choices=("phrases", "dialogs", "counts", "owner"), default="phrases",
+    ap.add_argument("--set", choices=("phrases", "dialogs", "counts", "owner", "prices"), default="phrases",
                     help="phrases — 126 фраз (ml/assistant_phrases); dialogs — разговоры (ml/assistant_dialogs); "
                          "counts — вопросы «сколько» (ml/assistant_counts); owner — всё, что спрашивает владелец, "
-                         "на 4 языках, с «Сделать» на временной базе (ml/assistant_owner_questions)")
+                         "на 4 языках, с «Сделать» на временной базе (ml/assistant_owner_questions); prices — "
+                         "контрольные просьбы о ценах (ml/assistant_price_control)")
     ap.add_argument("--copy", default=str(SHOP_COPY), help="копия базы магазина для --set counts (SQLite)")
     ap.add_argument("--catalog", default=str(BIG_CATALOG), help="копия товаров для длинного каталога (JSON)")
     a = ap.parse_args(argv)
@@ -587,9 +588,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows = run_counts(a.url, a.model, [q for q in QUESTIONS if a.only.lower() in q[0].lower()], Path(a.copy),
                           pause=a.pause)
         print(counts_summary(rows))
-    elif a.set in ("dialogs", "owner"):
+    elif a.set in ("dialogs", "owner", "prices"):
         if a.set == "owner":
             from ml.assistant_owner_questions import DIALOGS  # noqa: PLC0415
+        elif a.set == "prices":
+            from ml.assistant_price_control import DIALOGS  # noqa: PLC0415
         else:
             from ml.assistant_dialogs import DIALOGS  # noqa: PLC0415
         dialogs = [d for d in DIALOGS if a.only.lower() in d["id"].lower()]

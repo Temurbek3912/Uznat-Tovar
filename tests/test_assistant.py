@@ -830,7 +830,7 @@ def test_missing_category_tool_is_redirected_when_the_owner_names_a_category(Ses
     model = FakeModel({"tool": "products_missing", "args": {"field": "category"}},
                       {"tool": "propose_bulk", "args": {"where": "category", "query": "Напитки", "change": "price_percent",
                                                         "value": 10}})
-    reply = _ask(Session, model, "Barcha ichimliklar narxini 10% oshiring", lang="uz")
+    reply = _ask(Session, model, "Подними цены на все напитки на 10%", lang="ru")
     assert reply.proposal["kind"] == "bulk" and len(model.calls) == 2
     sent = [m["content"] for m in model.calls[1][1]["messages"]]
     assert any("ПРОВЕРКА ПРОГРАММЫ" in m and "query=Напитки" in m for m in sent)

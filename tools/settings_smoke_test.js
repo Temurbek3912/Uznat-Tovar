@@ -15,6 +15,11 @@ const HTML = fs.readFileSync(path.join(FRONT, "settings.html"), "utf-8");
 const SCRIPT = fs.readFileSync(path.join(FRONT, "settings.js"), "utf-8");
 const CSS = fs.readFileSync(path.join(FRONT, "ui.css"), "utf-8");
 const DICTS = { ru: load("i18n.ru.js"), uz: load("i18n.uz.js"), en: load("i18n.en.js") };
+const ALL_DICTS = Object.assign({ "uz-Cyrl": load("i18n.uz-cyrl.js") }, DICTS);
+// Ключи, которые settings.js собирает на ходу ("начало" + код): коды перечислены здесь, и каждый ключ проверяется целиком во всех словарях.
+// Новое «начало» без списка — ошибка. gem.state_ — коды Gemini.state() (app/services/gemini.py) и запасной failed.
+const DYNAMIC_KEYS = { "gem.state_": ["no_key", "no_secret", "off", "bad_key", "offline", "limit", "ok", "failed"], "theme.": ["light", "dark"],
+                       "server.": [] };   // server. — любой код ошибки сервера: страница сама спрашивает I18N.has и показывает запасной текст
 
 let passed = 0;
 async function test(name, fn) { try { await fn(); passed++; } catch (err) { console.error("FAIL:", name); throw err; } }
@@ -65,7 +70,7 @@ function boot(opts) {
     assert.ok(!HTML.includes('id="loginUser"') && !HTML.includes('id="loginPass"'), "своей формы входа нет — кнопка «Войти» ведёт на login.html");
   });
 
-  await test("скрипты и стили: язык раньше значков и страницы, озвучки нет, без внешних адресов, в странице только запуск модуля; все ключи текстов есть в трёх словарях; у каждого класса есть правило в ui.css; нет innerHTML", async () => {
+  await test("скрипты и стили: язык раньше значков и страницы, озвучки нет, без внешних адресов, в странице только запуск модуля; все ключи текстов (и собранные на ходу) есть в четырёх словарях; у каждого класса есть правило в ui.css; нет innerHTML", async () => {
     const scripts = [...HTML.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]), at = (n) => scripts.indexOf(n);
     assert.ok(at("i18n.js") < at("i18n.ru.js") && at("icons.js") < at("settings.js") && at("auth.js") < at("settings.js") && scripts.indexOf("settings.js") < scripts.indexOf("boot.js") && scripts[scripts.length - 1] === "boot.js");
     assert.strictEqual(at("voice.js"), -1, "озвучки больше нет: модуль голоса не подключается");
@@ -75,7 +80,10 @@ function boot(opts) {
     const prefixes = new Set(Object.keys(DICTS.ru).map((k) => k.split(".")[0]));
     const keys = new Set([...SCRIPT.matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]).filter((k) => prefixes.has(k.split(".")[0]) && !/\.(html|js|css|json)$/.test(k)));
     for (const m of HTML.matchAll(/data-i18n="([^"]+)"/g)) keys.add(m[1]);
-    for (const k of keys) for (const l of ["ru", "uz", "en"]) assert.ok(Object.prototype.hasOwnProperty.call(DICTS[l], k), `нет ключа «${k}» в ${l}`);
+    const heads = new Set([...SCRIPT.matchAll(/"([a-z_]+\.[a-z_]*)"\s*\+/g)].map((m) => m[1]).filter((k) => prefixes.has(k.split(".")[0])));
+    assert.deepStrictEqual([...heads].sort(), Object.keys(DYNAMIC_KEYS).sort(), "ключи, собранные на ходу, и список DYNAMIC_KEYS должны совпадать");
+    for (const head of heads) { keys.delete(head); for (const code of DYNAMIC_KEYS[head]) keys.add(head + code); }
+    for (const k of keys) for (const l of Object.keys(ALL_DICTS)) assert.ok(Object.prototype.hasOwnProperty.call(ALL_DICTS[l], k), `нет ключа «${k}» в ${l}`);
     const classes = new Set(); for (const m of HTML.matchAll(/\bclass="([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => classes.add(c)); for (const m of SCRIPT.matchAll(/className = "([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => classes.add(c));
     const missing = [...classes].filter((c) => c && !new RegExp("\\." + c.replace(/[-_]/g, "[-_]") + "(?![\\w-])").test(CSS)); assert.deepStrictEqual(missing, []);
     for (const m of HTML.matchAll(/data-icon="([^"]+)"/g)) assert.ok(Icons.has(m[1]), m[1]);
@@ -155,7 +163,7 @@ function boot(opts) {
   });
 
   await test("вход: удачный вход — запрос в форме, токен в sessionStorage, пароль очищен и нигде не хранится, появились имя и пункты меню", async () => {
-    const s = boot({ fetch: route({ "/auth/login": () => json(200, { access_token: "tok-9", token_type: "bearer" }), "/auth/me": () => json(200, ADMIN), "/catalog/customer-qr": () => json(404, {}), "/admin/backup": () => json(404, {}) }) }); await s.ready();
+    const s = boot({ fetch: route({ "/auth/login": () => json(200, { access_token: "tok-9", token_type: "bearer" }), "/auth/me": () => json(200, ADMIN), "/catalog/customer-qr": () => json(404, {}), "/admin/backup": () => json(404, {}), "/admin/gemini": () => json(404, {}) }) }); await s.ready();
     await s.submit("admin1", "se&cret 1");
     assert.strictEqual(s.session.getItem("shelf_audit_token"), "tok-9");
     const login = s.calls[0]; assert.strictEqual(login.url, "http://app/api/v1/auth/login"); assert.strictEqual(login.opts.method, "POST");
@@ -176,7 +184,7 @@ function boot(opts) {
 
   await test("выход: токен стирается сразу (до ответа сервера), серверу уходит прежний токен, затем — на страницу входа", async () => {
     let release; const gate = new Promise((r) => { release = r; });
-    const s = boot({ token: "tok-11", fetch: route({ "/auth/me": () => json(200, ADMIN), "/catalog/customer-qr": () => json(404, {}), "/admin/backup": () => json(404, {}), "/auth/logout": async () => { await gate; return json(200, {}); } }) }); await s.ready();
+    const s = boot({ token: "tok-11", fetch: route({ "/auth/me": () => json(200, ADMIN), "/catalog/customer-qr": () => json(404, {}), "/admin/backup": () => json(404, {}), "/admin/gemini": () => json(404, {}), "/auth/logout": async () => { await gate; return json(200, {}); } }) }); await s.ready();
     assert.ok(s.shown("accountInfo"));
     s.$("logoutBtn").click(); await flush();
     assert.strictEqual(s.session.getItem("shelf_audit_token"), null, "стёрт сразу, не дожидаясь сервера");

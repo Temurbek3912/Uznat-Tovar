@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -22,16 +23,19 @@ from sqlalchemy import func
 from app.core.security import utcnow
 from app.db.models import PRODUCT_ARCHIVED, Product, ShopEventORM
 from app.services import shop_events
+from app.services.catalog_upload import DEFAULT_CATEGORY
 
 logger = logging.getLogger(__name__)
 
 LIMIT = 6
 MIN_SIMILAR = 0.5               # сходство средних векторов ниже — уже не «похож», а просто другой товар
+MIN_OTHER_CATEGORY = 0.65       # товар другой категории советуется, только если похож сильно
 TOGETHER_MIN_VISITS = 2         # «с этим смотрят» — пара товаров встречалась хотя бы в стольких разных вкладках
 TOGETHER_DAYS = shop_events.KEEP_DAYS
 
 _lock = threading.Lock()
-_cache: dict = {"key": None, "ids": [], "matrix": None}
+RETRY_SECONDS = 60.0            # индекс не прочитался (например, его как раз записывают) — попробовать снова через минуту
+_cache: dict = {"key": None, "ids": [], "matrix": None, "retry_at": None}
 
 
 def _index_path() -> Path | None:
@@ -51,8 +55,10 @@ def _file_key(path: Path):
     return None
 
 
-def _load_centroids(path: Path) -> tuple[list[str], np.ndarray | None]:
-    """Средний (нормированный) вектор каждого товара в индексе."""
+def _load_centroids(path: Path, excluded: frozenset) -> tuple[list[str], np.ndarray | None]:
+    """Средний (нормированный) вектор каждого товара в индексе; excluded — (товар, источник) фото, выведенных из эталонов:
+    распознавание их не учитывает, и «похожие» тоже. Сравниваются только векторы из индекса между собой, поэтому, какой
+    моделью он построен, не важно."""
     from app.pipeline.matcher import FaissCatalogIndex, NumpyCatalogIndex
     if path.suffix != ".npz" and path.exists():
         index = FaissCatalogIndex.load(str(path))
@@ -66,25 +72,33 @@ def _load_centroids(path: Path) -> tuple[list[str], np.ndarray | None]:
         return [], None
     order: dict[str, list[int]] = {}
     for row, pid in enumerate(ids):
+        if (pid, index._sources[row]) in excluded:
+            continue
         order.setdefault(pid, []).append(row)
+    if not order:
+        return [], None
     names = list(order)
     matrix = np.stack([vectors[rows].mean(axis=0) for rows in order.values()]).astype(np.float32)
     matrix /= np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-9)
     return names, matrix
 
 
-def centroids(path: Path | None = None) -> tuple[list[str], np.ndarray | None]:
+def centroids(path: Path | None = None, excluded: frozenset = frozenset(), clock=time.monotonic):
+    """(id товаров, матрица средних векторов) или ([], None), если индекса нет или он не читается."""
     path = path if path is not None else _index_path()
-    key = _file_key(path) if path is not None else None
-    if key is None:
+    file_key = _file_key(path) if path is not None else None
+    if file_key is None:
         return [], None
+    key = (file_key, excluded)
     with _lock:
-        if _cache["key"] != key:
+        retry = _cache["retry_at"] is not None and clock() >= _cache["retry_at"]
+        if _cache["key"] != key or retry:
+            _cache["retry_at"] = None
             try:
-                _cache["ids"], _cache["matrix"] = _load_centroids(path)
+                _cache["ids"], _cache["matrix"] = _load_centroids(path, excluded)
             except Exception as exc:  # noqa: BLE001 — без индекса «похожие» по категории
                 logger.warning("Похожие товары: индекс не прочитан (%s)", exc)
-                _cache["ids"], _cache["matrix"] = [], None
+                _cache["ids"], _cache["matrix"], _cache["retry_at"] = [], None, clock() + RETRY_SECONDS
             _cache["key"] = key
         return _cache["ids"], _cache["matrix"]
 
@@ -97,17 +111,23 @@ def _active_ids(db, ids) -> set[str]:
 
 
 def similar(db, product: Product, limit: int = LIMIT, path: Path | None = None) -> list[str]:
-    """id похожих товаров: сначала по виду (индекс), потом той же категории."""
+    """id похожих товаров. Сначала — похожие по виду той же категории, затем из других категорий, но только очень похожие
+    (MIN_OTHER_CATEGORY: по одному виду к шоколаду советовалась ряженка в похожей упаковке), затем любые той же категории."""
+    from app.services.product_images import PhotoRegistry
+    category = product.category if product.category and product.category != DEFAULT_CATEGORY else None
     out: list[str] = []
-    ids, matrix = centroids(path)
+    ids, matrix = centroids(path, frozenset(PhotoRegistry(db).excluded_sources()))
     if matrix is not None and product.id in ids:
         own = ids.index(product.id)
         scores = matrix @ matrix[own]
-        ranked = [ids[i] for i in np.argsort(-scores) if i != own and scores[i] >= MIN_SIMILAR][: limit * 3]
-        alive = _active_ids(db, ranked)
-        out = [pid for pid in ranked if pid in alive][:limit]
-    if len(out) < limit and product.category:
-        rows = (db.query(Product.id).filter(Product.category == product.category, Product.status != PRODUCT_ARCHIVED,
+        ranked = [(ids[i], float(scores[i])) for i in np.argsort(-scores) if i != own and scores[i] >= MIN_SIMILAR]
+        categories = dict(db.query(Product.id, Product.category).filter(Product.status != PRODUCT_ARCHIVED).all())
+        same = [pid for pid, _ in ranked if category and categories.get(pid) == category]
+        other = [pid for pid, score in ranked if pid in categories and pid not in same
+                 and (score >= MIN_OTHER_CATEGORY or not category)]
+        out = (same + other)[:limit]
+    if len(out) < limit and category:
+        rows = (db.query(Product.id).filter(Product.category == category, Product.status != PRODUCT_ARCHIVED,
                                             Product.id != product.id, Product.id.notin_(out or [""]))
                 .order_by(func.lower(Product.name), Product.sku).limit(limit - len(out)).all())
         out += [r[0] for r in rows]

@@ -318,7 +318,7 @@ def public_event(body: EventIn, request: Request, db: Session = Depends(get_db))
         product_id = product.id
     if kind == "search":
         query = shop_events.clean_query(body.query)
-        if not query:
+        if not query or shop_events.private_text(query):      # почта, телефон, номер карты — в журнал не пишутся
             return Response(status_code=204)
         q, _exact = apply_search(db, db.query(Product).filter(_active()), query, columns=(Product.name, Product.brand))
         found = q.count()

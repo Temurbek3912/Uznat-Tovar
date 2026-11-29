@@ -32,6 +32,8 @@ def test_events_are_anonymous_checked_and_search_counts_are_the_servers(env):
     for kind, extra in (("open", {}), ("list", {}), ("card", {"ref": env.cola}), ("search", {"query": "  КОЛА "}),
                         ("search", {"query": "айран"}), ("search", {"query": "4780001234562"}),
                         ("rec", {"ref": env.fanta, "source": "together"}), ("rec", {"ref": env.fanta, "source": "hack"}),
+                        ("search", {"query": "+998 90 123-45-67"}), ("search", {"query": "998901234567"}),
+                        ("search", {"query": "Ali@mail.uz"}),         # телефон и почта в журнал не попадают
                         ("photo", {}), ("hack", {}), ("card", {"ref": "ghost"}), ("search", {"query": "   "})):
         assert event(env, kind, **extra).status_code == 204          # всегда 204: журнал покупателю не мешает
     got = [(r.kind, r.query, r.found, r.source, r.product_id) for r in rows(env)]
@@ -118,6 +120,53 @@ def test_related_similar_by_look_then_category_and_together_only_with_enough_dat
 
     monkeypatch.setattr(shop_recs, "_index_path", lambda: tmp_path / "none.faiss")     # нет индекса — только категория
     assert [i["name"] for i in env.client.get(f"/api/v1/public/related/{ids['COLA']}").json()["similar"]] == ["Фанта 0,5 л"]
+
+
+def test_similar_skips_withdrawn_photos_and_weak_matches_of_another_category(env, tmp_path):
+    from app.pipeline.matcher import NumpyCatalogIndex
+
+    path = tmp_path / "catalog.npz"
+    index = NumpyCatalogIndex()
+    with env.Session() as db:
+        milk = Product(sku="MILK", name="Молоко", brand="", category="Молочное")
+        db.add(milk)
+        db.commit()
+        index.add(env.cola, np.array([[1, 0]], np.float32), ["good"])
+        index.add(env.cola, np.array([[0, 1]], np.float32), ["bad"])
+        index.add(milk.id, np.array([[.6, .8]], np.float32))            # похож на 0,6 — для другой категории мало
+        index.add(env.fanta, np.array([[.55, .835]], np.float32))       # той же категории и похож меньше — советуется
+        index.save(str(path))
+        ids, matrix = shop_recs.centroids(path, frozenset({(env.cola, "bad")}))
+        assert matrix[ids.index(env.cola)].tolist() == [1, 0]
+        assert shop_recs.centroids(path)[1][ids.index(env.cola)].tolist() != [1, 0]      # список фото сменился — пересчитано
+        import unittest.mock as mock
+        with mock.patch("app.services.product_images.PhotoRegistry.excluded_sources", lambda self: {(env.cola, "bad")}):
+            assert shop_recs.similar(db, db.get(Product, env.cola), path=path) == [env.fanta]
+
+
+def test_unreadable_index_falls_back_to_the_category_and_is_tried_again_later(env, tmp_path, monkeypatch):
+    path = tmp_path / "catalog.faiss"
+    path.write_bytes(b"broken")
+    with env.Session() as db:
+        assert shop_recs.similar(db, db.get(Product, env.cola), path=path) == [env.fanta]
+    calls = []
+    monkeypatch.setattr(shop_recs, "_load_centroids", lambda p, x: calls.append(1) or (["a"], np.ones((1, 1))))
+    import time
+    assert shop_recs.centroids(path) == ([], None) and not calls          # сразу не повторяется
+    assert shop_recs.centroids(path, clock=lambda: time.monotonic() + shop_recs.RETRY_SECONDS + 1)[0] == ["a"]
+
+
+def test_model_gets_the_scan_summary_whole_when_there_is_a_lot_of_data(env):
+    from app.db.models import ScanEventORM
+    from app.services import assistant, assistant_tools as T
+
+    with env.Session() as db:
+        for n in range(8):
+            db.add(ScanEventORM(at=utcnow(), status="not_in_catalog", guess_name=f"{n} длинное название товара " + "ы" * 40))
+            db.add(ShopEventORM(at=utcnow(), kind="search", query=f"{n} " + "щ" * 55, found=0, lang="ru", visit=f"visit{n:04d}"))
+        db.commit()
+        out = T.scan_problems(db, {})
+        assert len(out["missing"]) == 8 and len(json.dumps(out, ensure_ascii=False)) < assistant.MAX_RESULT_CHARS
 
 
 def test_owner_summary_and_hints_say_what_to_add_and_what_needs_a_photo_or_price(env):

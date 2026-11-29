@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from app.core import text_search
 from app.core.security import utcnow
 from app.db.models import ShopEventORM
+from app.services.barcode import normalize_code
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,17 @@ def clean_query(text) -> str:
     return text_search.normalize(str(text or ""))[:QUERY_MAX].strip()
 
 
+def private_text(text: str) -> bool:
+    """Похоже на личные данные, а не на поиск товара: адрес почты или длинный номер (телефон, карта), который не штрихкод.
+    Узбекский телефон с кодом 998 (12 цифр) отбрасывается, даже если случайно сошлась контрольная цифра штрихкода."""
+    if "@" in text:
+        return True
+    digits = re.sub(r"\D", "", text)
+    if len(digits) < 7:
+        return False
+    return (len(digits) == 12 and digits.startswith("998")) or not BARCODE_RE.match(text) or normalize_code(text) is None
+
+
 def clean_visit(visit) -> str | None:
     visit = str(visit or "")
     return visit if VISIT_RE.match(visit) else None
@@ -57,7 +69,7 @@ def make_row(kind: str, *, lang=None, visit=None, product_id=None, query=None, f
     if source not in SOURCES.get(kind, ()):
         source = None
     query = clean_query(query) if kind in ("search", "barcode") and query else None
-    if kind == "barcode" and query and not BARCODE_RE.match(query):
+    if query and (private_text(query) or (kind == "barcode" and not BARCODE_RE.match(query))):
         query = None
     return ShopEventORM(at=now or utcnow(), kind=kind, lang=lang if lang in LANGS else None, visit=clean_visit(visit),
                         product_id=str(product_id)[:64] if product_id else None, query=query or None,

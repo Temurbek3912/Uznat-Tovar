@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -587,6 +588,7 @@ _SHOPPER_TIP_TEXT = {"no_photo": "добавьте фото — без него 
                      "no_price": "укажите цену — покупатель её ищет"}
 
 
+RESULT_ROOM = 1950              # знаков на итог scan_problems: чуть меньше assistant.MAX_RESULT_CHARS
 SHOPPER_ROWS = 4                # в итоге для модели — по 4 строки: вместе со сканами он должен уложиться в MAX_RESULT_CHARS
 
 
@@ -680,7 +682,13 @@ def scan_problems(db, args: dict) -> dict:
         out["missing_advice"] = "этих товаров нет в каталоге (уже проверено, искать не нужно): если они продаются — добавьте их с фото"
     if rep["many_unknown"]:
         out["not_understood_advice"] = "много сканов не поняли совсем: попросите снимать ближе, при хорошем свете, штрихкодом к камере"
-    out["shoppers"] = shopper_activity(db, args)
+    out["shoppers"] = shop = shopper_activity(db, args)
+    for key in ("searched", "languages", "needs", "not_found_advice", "not_found"):      # не уместилось — менее важное не берём
+        if len(json.dumps(out, ensure_ascii=False)) <= RESULT_ROOM:
+            break
+        shop.pop(key, None)
+    if len(json.dumps(out, ensure_ascii=False)) > RESULT_ROOM:
+        out.pop("shoppers")                  # иначе итог обрежется посередине (assistant.MAX_RESULT_CHARS)
     return out
 
 

@@ -9,6 +9,8 @@
   POST  /products/upload               НОВЫЙ товар: название + фото (+ штрих-код)  — только admin
   POST  /products/{id}/photos          добавить фото (штрих-код на фото привяжется) — только admin
   PATCH /products/{id}                 название/цена/бренд/категория, ±штрих-код   — только admin
+  GET   /category-groups               группы своих категорий (выбранные владельцем)  — все роли с catalog:read
+  PUT   /category-groups               выбрать группу своей категории              — только admin (журнал)
   GET   /products/{id}/photo           миниатюра или фото товара                   — все роли с catalog:read
   GET   /products/{id}/images          фото товара из базы: эталоны, витринные, выведенные — все роли с catalog:read
   PATCH /products/{id}/images/{img}    вывести из эталонов / вернуть / сделать витринным — только admin (журнал)
@@ -69,7 +71,7 @@ from app.services.catalog_upload import (
     uploads_root,
 )
 from app.services.frame_lifecycle import FRAME_TTL_SECONDS
-from app.services import customer_qr, model_gate, shop_card
+from app.services import category_groups, customer_qr, model_gate, shop_card
 from app.services.product_search import apply_search
 from app.services.product_images import (
     DISPLAY,
@@ -326,6 +328,40 @@ async def search_products(
     ids = [p.id for p in products]
     codes, photos = _barcodes_of(db, ids), _photo_summaries(db, ids)
     return [_summary(p, codes.get(p.id), photos.get(p.id)) for p in products]
+
+
+class CategoryGroupIn(BaseModel):
+    category: str                  # своя категория владельца, как она записана у товаров
+    group: str                     # код группы: app/services/categories.py, GROUPS
+
+
+@router.get("/category-groups")
+def get_category_groups(db: Session = Depends(get_db),
+                        _user: CurrentUser = Depends(require_permission(Permission.CATALOG_READ))) -> dict:
+    """Группы своих категорий владельца: {"own": {категория: код группы}}. Группы 26 категорий программы постоянные — их
+    страница знает сама (frontend/i18n.js); своя категория без записи — в группе «Прочее»."""
+    return {"own": category_groups.own_groups(db)}
+
+
+@router.put("/category-groups")
+def put_category_group(body: CategoryGroupIn, db: Session = Depends(get_db),
+                       user: CurrentUser = Depends(require_permission(Permission.CATALOG_WRITE))) -> dict:
+    """Выбрать группу своей категории. Товары не меняются; категории из списка программы остаются в своих группах."""
+    from app.services import audit            # здесь, а не в начале файла: журнал тянет SQLAlchemy-запросы
+
+    name = body.category.strip()
+    try:
+        before, after = category_groups.set_group(db, name, body.group)
+        if before != after:
+            audit.record(db, "catalog.category_group_changed", actor=audit.AuditActor(user.id, "api"),
+                         target_type="category", target_id=name, before={"group": before}, after={"group": after})
+        db.commit()
+    except category_groups.CategoryGroupError as exc:
+        raise ApiError(422, exc.code, exc.message) from exc
+    except IntegrityError:                   # ту же категорию в этот миг сохранили в другой вкладке
+        db.rollback()
+        raise _concurrent_update_error() from None
+    return {"own": category_groups.own_groups(db)}
 
 
 @router.post("/products", status_code=202)

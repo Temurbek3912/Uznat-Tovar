@@ -92,7 +92,7 @@
   // ---------------------------------------------------------------- страница
   function start(win, options) {
     options = options || {};
-    var doc = win.document, I18N = win.I18N, Auth = win.Auth, Icons = win.Icons, Theme = win.Theme, ProductList = win.ProductList;
+    var doc = win.document, I18N = win.I18N, Auth = win.Auth, Icons = win.Icons, Theme = win.Theme, ProductList = win.ProductList, Catalog = win.Catalog;
     var tuning = Object.assign({}, TUNING, options.tuning || {});
     var $ = function (id) { return doc.getElementById(id); };
     var t = function (key, params) { return I18N.t(key, params); };
@@ -160,7 +160,7 @@
       if (id === "listNote") listNoteKind = m ? (kind || "") : "";
       paintMsg(id);
     }
-    function paintAllMsgs() { ["formError", "editError", "listError", "listNote", "editPhotosNote"].forEach(paintMsg); }
+    function paintAllMsgs() { ["formError", "editError", "listError", "listNote", "editPhotosNote", "ownGroupsError"].forEach(paintMsg); }
 
     // ----- выбор и подготовка фото
     function shrinkPhoto(file) {
@@ -362,6 +362,52 @@
       show("listEmpty", loaded && items.length === 0);
       $("listEmpty").textContent = t(view === "archived" ? "products.archive_empty" : "products.list_empty");
       show("productList", loaded && items.length > 0);
+      renderOwnGroups();
+    }
+
+    // ----- группы своих категорий (этап 2 плана): категории программы в своих группах всегда, для своих группу выбирает владелец
+    function renderOwnGroups() {
+      var own = loaded ? Catalog.ownCategories(items, I18N.getLang()) : [], box = $("ownGroupsList");
+      clear(box);
+      show("ownGroups", own.length > 0);
+      own.forEach(function (c) {
+        var row = doc.createElement("label"); row.className = "own-groups__row";
+        var name = doc.createElement("span"); name.className = "own-groups__name"; name.textContent = c.value;
+        var count = doc.createElement("span"); count.className = "check__n"; count.textContent = String(c.count);
+        var pick = doc.createElement("select"); pick.className = "select";
+        pick.setAttribute("data-category", c.value);
+        Catalog.GROUP_CODES.forEach(function (code) {
+          var o = doc.createElement("option"); o.setAttribute("value", code); o.textContent = t("group_name." + code);
+          pick.appendChild(o);
+        });
+        pick.value = Catalog.groupOf(c.value, list.state.ownGroups);
+        pick.addEventListener("change", guard(function () { return saveOwnGroup(c.value, pick); }));
+        row.appendChild(name); row.appendChild(count); row.appendChild(pick); box.appendChild(row);
+      });
+    }
+    function takeOwnGroups(body) {
+      list.state.ownGroups = body && body.own && typeof body.own === "object" ? body.own : {};
+      list.refresh(); renderOwnGroups();
+    }
+    function loadOwnGroups() {                          // не загрузились — список товаров работает, а свои категории видны в «Прочем»
+      return apiFetch("/api/v1/catalog/category-groups").then(function (res) { return res.ok ? res.json().then(takeOwnGroups) : null; })
+        .catch(function () { setMsg("ownGroupsError", { key: "products.own_groups_error" }); });
+    }
+    function saveOwnGroup(category, pick) {
+      setMsg("ownGroupsError", null);
+      var focused = doc.activeElement === pick;
+      function done() {                                 // список нарисован заново — вернуть место с клавиатуры
+        if (!focused) return;
+        [].forEach.call($("ownGroupsList").querySelectorAll("select"), function (s) { if (s.getAttribute("data-category") === category) s.focus(); });
+      }
+      pick.disabled = true;
+      return apiFetch("/api/v1/catalog/category-groups", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ category: category, group: pick.value })
+      }).then(function (res) {
+        if (res.status === 403) { showAccess(); return null; }
+        if (!res.ok) return readError(res).then(function (b) { renderOwnGroups(); setMsg("ownGroupsError", apiError(res.status, b)); return null; });
+        return res.json().then(takeOwnGroups);
+      }).catch(function (e) { renderOwnGroups(); setMsg("ownGroupsError", netMessage(e)); }).then(done);
     }
     function loadProducts() {
       setMsg("listError", null);
@@ -596,7 +642,7 @@
         else if ((win.location || {}).hash === "#add") openAddPanel(true);       // пункт меню «Добавить товар»
         var missing = win.Catalog ? win.Catalog.missingFromSearch((win.location || {}).search) : "";   // из подсказок помощника: «Открыть товары» без фото / цены / штрих-кода
         if (missing) { var mf = {}; mf[missing] = true; list.state.filters = Object.assign(win.Catalog.emptyFilters(), mf); list.refresh(); }
-        return loadProducts();
+        return Promise.all([loadProducts(), loadOwnGroups()]);
       }, function (e) { if (!isNetError(e)) throw e; });
     }
 
@@ -621,7 +667,7 @@
     $("rail").setAttribute("aria-label", t("nav.menu"));
     relabel();
     I18N.onChange(function () {
-      relabel(); refreshForm(); renderProgress(); renderDuplicate(); renderEditCodes(); renderEditTitle(); paintAllMsgs(); list.refresh();
+      relabel(); refreshForm(); renderProgress(); renderDuplicate(); renderEditCodes(); renderEditTitle(); paintAllMsgs(); list.refresh(); renderOwnGroups();
       if (editingId) renderEditPhotos();
       $("rail").setAttribute("aria-label", t("nav.menu"));
     });

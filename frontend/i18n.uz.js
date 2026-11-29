@@ -91,7 +91,7 @@
     "ticket.outside_hint": "Bu mahsulot bazada yoʻq. Uni qoʻshing: ikki tomondan suratga oling va nomini kiriting.",
     "ticket.outside_hint_readonly": "Bu mahsulot bazada yoʻq — uni qoʻshishlari uchun xodimga murojaat qiling.",
     "ticket.kind_title": "Bu nima",
-    "ticket.kind_label": "Mahsulot turi: {kind}",
+    "ticket.kind_label": "Kategoriya: {kind}",
     "ticket.kind_no_name": "Aniq nomini aniqlab boʻlmadi.",
     "kind.drink": "Ichimlik",
     "kind.dairy": "Sut mahsuloti",
@@ -1042,7 +1042,24 @@
     "filters.no_photo": "Surati yoʻq",
     "filters.no_barcode": "Shtrix-kodi yoʻq",
     "assistant.tool.staff_list": "xodimlar roʻyxatini",
-    "assistant.tool.backup_status": "zaxira nusxalarni"
+    "assistant.tool.backup_status": "zaxira nusxalarni",
+    "group.catgroup": "Guruhlar boʻyicha",
+    "filters.group_label": "«{name}» guruhi",
+    "products.own_groups": "Oʻz kategoriyalaringiz guruhlari",
+    "products.own_groups_hint": "Bu yerda siz oʻzingiz qoʻshgan kategoriyalar. Odatda ular «Boshqalar» guruhida — kerak boʻlsa, boshqasini tanlang. Mahsulotlarning oʻzi oʻzgarmaydi.",
+    "products.own_groups_error": "Oʻz kategoriyalaringiz guruhlari yuklanmadi. Sahifani yangilang.",
+    "audit.catalog.category_group_changed": "Oʻz kategoriyasining guruhi oʻzgartirildi",
+    "server.category_group_unknown": "Bunday guruh yoʻq.",
+    "server.category_group_fixed": "Guruhni faqat oʻz kategoriyangiz uchun tanlash mumkin.",
+    "server.category_not_found": "Bunday kategoriya hech bir mahsulotda yoʻq.",
+    "group_name.food": "Oziq-ovqat",
+    "group_name.drinks": "Ichimliklar",
+    "group_name.sweets": "Shirinliklar va gazaklar",
+    "group_name.kids": "Bolalar mahsulotlari",
+    "group_name.beauty": "Goʻzallik va salomatlik",
+    "group_name.household": "Uy uchun",
+    "group_name.fashion": "Kiyim, poyabzal, sumkalar",
+    "group_name.other": "Boshqalar"
   };
   if (root.I18N) root.I18N.add("uz", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

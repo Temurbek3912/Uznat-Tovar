@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 
 from app.core.security import CurrentUser
 from app.db.models import PRODUCT_ACTIVE, PRODUCT_ARCHIVED, Product
-from app.services import (assistant_actions, assistant_tools, category_words, command_words, gemini, model_gate, price_list,
+from app.services import (assistant_actions, assistant_tools, categories, category_words, command_words, gemini, group_words,
+                          model_gate, price_list,
                           price_words)
 from app.services.assistant_tools import ToolError
 from app.services.catalog_upload import DEFAULT_CATEGORY
@@ -487,13 +488,34 @@ def _categories_said(db, said: str) -> list[str]:
     return assistant_tools.categories_in(said, cats)
 
 
+def groups_said(db, said: str) -> group_words.Named:
+    """Группы в словах владельца. Бренд «Food Master» и своя категория «Еда для кошек» — не группа «Продукты»."""
+    brands = [b for (b,) in db.query(Product.brand).distinct().all() if b and b != assistant_tools.DEFAULT_BRAND]
+    return group_words.named(said, group_words.own_names(said, brands, assistant_tools.own_categories(db)))
+
+
+def _cats_and_groups(db, said: str) -> tuple[list[str], tuple[str, ...], group_words.Named]:
+    """(категории, группы, разбор) из слов владельца. Категории ищутся без слов группы («oziq-ovqat» — не «Бакалея»). «Молочные
+    продукты питания» — категория внутри группы, она точнее; «еда и напитки» — и группа, и категория."""
+    found = groups_said(db, said)
+    cats = _categories_said(db, found.rest)
+    codes = found.codes
+    if cats and codes and set(cats) <= set(assistant_tools.group_categories(db, codes)):
+        codes = ()
+    return cats, codes, found
+
+
 def missing_in_category(db, name: str, args: dict, history: list[dict]) -> dict:
     """«Какие сладости без цены?»: владелец назвал категорию — products_missing смотрит только её, даже если модель категорию
     не передала (2026-11-27: помощник называл и не сладости)."""
     if name != "products_missing" or str(args.get("field") or "").lower() in ("category", "brand"):
         return args
+    args = {k: v for k, v in args.items() if k != "group"}                # группу — только из слов владельца
     said = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
-    named = _categories_said(db, said)
+    named, codes, _found = _cats_and_groups(db, said)
+    if codes:                                                             # вся группа (и ещё категория: «еда и напитки»)
+        args = {k: v for k, v in args.items() if k != "category"}
+        return {**args, "group": ",".join(codes), **({"category": ", ".join(named)} if named else {})}
     if named:
         return {**args, "category": ", ".join(named)}
     if args.get("category") and not _categories_said(db, str(args["category"])):
@@ -625,8 +647,9 @@ def question_parts(said: str) -> list[str]:
 # рабочей базы (ml/assistant_counts.py): 25 верных чисел из 47. Теперь вопрос о числе разбирает программа: категория, бренд,
 # «без цены / фото / штрихкода», цена от–до — и сама зовёт count_products; модель только пишет ответ, а число в нём сверяется
 # с итогом инструмента (нет его — ответ программы).
-_COUNT_WORD = re.compile(r"\b(?:skolk\w*|nechta\w*|nechtasi\w*|necha|nechi|qancha\w*|kolichestv\w*|how\s+many)\b")
-_COST_ASK = re.compile(r"\b(?:sto(?:it|yat|imost)\w*|turad\w*|pul|pochem\w*|how\s+much|cost\w*)")
+_COUNT_WORD = re.compile(r"\b(?:skolk\w*|nechta\w*|nechtasi\w*|necha|nechi|qancha\w*|kolichestv\w*|how\s+many|"
+                         r"how\s+much(?=.*\bdo\s+we\s+have\b))\b")
+_COST_ASK = re.compile(r"\b(?:sto(?:it|yat|imost)\w*|turad\w*|pul|pochem\w*|how\s+much(?!.*\bdo\s+we\s+have\b)|cost\w*)")
 _PRICE_WORD = re.compile(r"\b(?:tsen\w*|narh\w*|price\w*)")
 _IN_ARCHIVE = re.compile(r"\bv\s+arhive\b|\barhiv(?:da|dagi)\b|\bin\s+the\s+archive\b|\barchived\b")
 _CATEGORIES_Q = re.compile(r"kategor|categor")
@@ -703,12 +726,18 @@ def _price_bound(match) -> float | None:
 def count_args(db, said: str) -> dict | None:
     """Аргументы count_products по словам владельца или None — в вопросе назван товар, а не категория/бренд (тогда — как
     раньше: модель ищет его). «Сколько категорий» — тоже None: это сводка каталога."""
-    text = category_words.latin(said or "")
-    cats = _categories_said(db, said)
+    cats, codes, groups = _cats_and_groups(db, said)    # «продукты питания», «группа Напитки» — вся группа (этап 2 плана)
+    if not cats and not groups.codes and group_words.home_said(said):
+        cats = [c for c in assistant_tools.group_categories(db, ["household"]) if categories.kind_of_category(c) == "home"]
+    text = category_words.latin(groups.rest or "")
     brands = _brands_said(db, said)
     args: dict = {}
     if cats:
         args["category"] = ", ".join(cats)
+    if codes:
+        args["group"] = ",".join(codes)
+    elif group_words.also_group(said, cats):
+        args["also"] = group_words.also_group(said, cats)
     if brands:
         args["brand"] = brands[0]
     if asks_missing(said):
@@ -730,11 +759,14 @@ def count_args(db, said: str) -> dict | None:
     for w in re.findall(r"[a-z]+", text):
         if (_STOP.match(w) or _COUNT_STOP.match(w) or _COUNT_WORD.match(w) or (cats and category_words.groups_of(w))
                 or any(w[:4] in n for n in named.split() if len(w) >= 3) or _MISSING_Q.search(f" {w} ")
-                or any(re.search(p, w) for _f, p in _WITHOUT_WORDS) or len(w) <= 2):
+                or any(re.search(p, w) for _f, p in _WITHOUT_WORDS) or len(w) <= 2
+                or (groups.codes and w in ("dlya", "uchun", "for"))):
             continue
         left.append(w)
-    if left and not (cats or brands):
+    if left and not (cats or brands):                   # и «еда для кошек»: группа названа, но есть ещё слова — товар
         return None
+    if not args and re.search(r"\bprodukt(?:y|ov)\b", text) and "tovar" not in text:
+        args["also"] = "food"                           # «сколько всего продуктов?» — все товары, а рядом группа «Продукты»
     if (brands and not cats and set(args) == {"brand"} and not re.search(r"\b(?:tovar|mahsulot|product|item|pozic)", text)
             and not re.search(r"\b(?:skolk\w*|nechta\w*|necha|nechi|kolichestv\w*|how\s+many)\b", text)):
         # «Coca-Cola qancha?» — «сколько стоит», а не «сколько товаров бренда» (замер 2026-11-28): «qancha» без слова «товар»
@@ -752,8 +784,9 @@ def missing_args(db, said: str) -> dict | None:
     if not args or "without" not in args or args.get("brand") or "price_from" in args or "price_to" in args:
         return None
     out = {"field": args["without"]}
-    if args.get("category") and out["field"] not in ("category", "brand"):
-        out["category"] = args["category"]
+    for key in ("category", "group"):
+        if args.get(key) and out["field"] not in ("category", "brand"):
+            out[key] = args[key]
     return out
 
 
@@ -776,6 +809,73 @@ def shoppers_days(said: str) -> int | None:
     if days:
         return int(days.group(1)) or 1
     return 7 * (int(weeks.group(1) or 1) or 1) if weeks else 30
+
+
+# Какие у нас группы («Сколько групп?», «Qanday guruhlar bor?») — готовый ответ со всеми 8 группами и числами.
+_GROUPS_TEXT = {"ru": "Групп: {n}. {list}. Без категории: {no}.", "uz": "Guruhlar: {n} ta. {list}. Kategoriyasiz: {no} ta.",
+                "uz-Cyrl": "Гуруҳлар: {n} та. {list}. Категориясиз: {no} та.",
+                "en": "Groups: {n}. {list}. Without category: {no}."}
+_ASKS_LIST = re.compile(r"\b(?:kak(?:ie|oy|aya)|qanday|qaysi|what|which)\b")
+
+
+def asks_groups(said: str) -> bool:
+    if not group_words.mentions_group(said) or group_words.named(said).codes or command_words.wants_change(said):
+        return False
+    words = re.findall(r"[a-z]+", category_words.latin(said))
+    return (asks_count(said) or bool(_ASKS_LIST.search(category_words.latin(said)))) and all(
+        re.match(r"^(?:grupp|guruh|group|kategor|categor)", w) or _STOP.match(w) or _COUNT_STOP.match(w)
+        or _COUNT_WORD.match(w) or _ASKS_LIST.match(w) or len(w) <= 2 for w in words)
+
+
+def groups_text(db, lang: str) -> str:
+    products = db.query(Product).filter(Product.status == PRODUCT_ACTIVE).all()
+    counts = assistant_tools.group_counts(db, products, lang)
+    return _GROUPS_TEXT[lang].format(n=len(counts), list="; ".join(f"{name} — {n}" for name, n in counts.items()),
+                                     no=len(products) - sum(counts.values()))
+
+
+# Изменить сразу всю группу помощник не умеет: одна просьба — одна категория. Раньше «подними цены на всю группу Напитки» давало
+# карточку только на категорию «Напитки» (замер 2026-11-29), а «oziq-ovqat» — только на бакалею: владелец просил не это. И наоборот:
+# «все напитки» — по-прежнему одна категория, чай и кофе молча не добавляются.
+_GROUP_CHANGE = {
+    "ru": "{g} — это группа, в ней категории: {c}. За один раз я меняю товары одной категории — напишите, какой.",
+    "uz": "{g} — bu guruh, unda kategoriyalar: {c}. Bir martada bitta kategoriya mahsulotlarini oʻzgartira olaman — qaysi "
+          "birini, yozing.",
+    "uz-Cyrl": "{g} — бу гуруҳ, унда категориялар: {c}. Бир мартада битта категория маҳсулотларини ўзгартира оламан — қайси "
+               "бирини, ёзинг.",
+    "en": "{g} is a group with these categories: {c}. I can change one category at a time — write which one.",
+}
+# «Перенеси категорию Моя полка в группу Продукты», «перенеси Pepsi в группу Напитки»: группу товара определяет его категория, а
+# группу своей категории выбирает владелец сам, на странице «Товары».
+_MOVE = re.compile(r"\b(?:perenes|perenos|peremest|perekin|kochir|otkaz|move|put)")
+_GROUP_MOVE = {
+    "ru": "Группу товара определяет его категория. Группу своей категории можно выбрать на странице «Товары» — в разделе «Группы своих категорий». "
+          "Категории программы остаются в своих группах.",
+    "uz": "Mahsulot guruhi uning kategoriyasiga bogʻliq. Oʻz kategoriyangiz guruhini «Mahsulotlar» sahifasida, «Oʻz kategoriyalaringiz guruhlari» boʻlimida tanlash mumkin. "
+          "Dasturdagi kategoriyalar oʻz guruhida qoladi.",
+    "uz-Cyrl": "Маҳсулот гуруҳи унинг категориясига боғлиқ. Ўз категориянгиз гуруҳини «Маҳсулотлар» саҳифасида, «Ўз категорияларингиз гуруҳлари» бўлимида танлаш мумкин. "
+               "Дастурдаги категориялар ўз гуруҳида қолади.",
+    "en": "A product's group follows its category. You can choose the group of your own category on the “Products” page, under “Groups of your own categories”. "
+          "The program's categories stay in their groups.",
+}
+
+
+def group_change(db, said: str, lang: str) -> str:
+    """Просьба изменить сразу группу — готовый ответ без карточки; не такая просьба — ""."""
+    if not said or "\n" in said.strip() or price_words.asks_only(said) or not command_words.wants_change(said):
+        return ""
+    found = groups_said(db, said)
+    if not found.codes or not (found.marker or command_words.all_said(said)):
+        return ""
+    if not found.marker and (_CATEGORY_CHANGE.search(category_words.latin(said)) or found.codes == ("sweets",)):
+        return ""                       # «перенеси … в категорию Food»; «все сладости и снеки» — две категории, как раньше
+    if found.marker and (_CATEGORY_CHANGE.search(category_words.latin(said)) or _MOVE.search(category_words.latin(said))):
+        return _GROUP_MOVE[lang]
+    names = assistant_tools.group_categories(db, found.codes) or [
+        categories.RU_BY_KIND[k] for code in found.codes for k in categories.GROUP_BY_CODE[code].kinds]
+    return _GROUP_CHANGE[lang].format(
+        g=", ".join(f"«{categories.group_label(code, lang)}»" for code in found.codes),
+        c=", ".join(categories.label(name, lang) for name in names))
 
 
 _TOP_TEXT = {
@@ -1542,6 +1642,12 @@ def chat(db, user: CurrentUser, messages, lang: str, settings, http_post=None, c
             text = text[:MAX_REPLY_CHARS].rpartition("\n")[0]
         return Reply(text=text,
                      tools=[{"name": "scan_problems", "ok": True}], seconds=round(clock() - started, 1))
+    group_reply = group_change(db, history[-1]["content"], lang) if can_propose else ""
+    if group_reply:
+        return Reply(text=group_reply, tools=[], seconds=round(clock() - started, 1))
+    if "catalog_overview" in names and asks_groups(history[-1]["content"]):
+        return Reply(text=groups_text(db, lang), tools=[{"name": "catalog_overview", "ok": True}],
+                     seconds=round(clock() - started, 1))
     if can_propose:
         # Смена бренда понятна из слов владельца — карточку готовит программа без модели (§10.12).
         meant = (brand_meant(db, history) or field_meant(db, history) or uz_price_meant(db, history)
@@ -1586,6 +1692,9 @@ def chat(db, user: CurrentUser, messages, lang: str, settings, http_post=None, c
                 used.append({"name": "count_products", "ok": True})
                 logger.info("ИИ-помощник: инструмент count_products (ok, вопрос о числе)")
                 ready = count_ready(counted_result, said_now, lang)
+                if counted_result.get("groups") or "also_total" in counted_result:
+                    # Группа: в ответе несколько чисел (вся группа и категории) — программа отвечает сама, без пересказа модели.
+                    return Reply(text=ready, tools=used, seconds=round(clock() - started, 1))
                 known_numbers |= _numbers_in(json.dumps(counted_result, ensure_ascii=False, default=str))
                 answer_now = True
                 convo.append({"role": "assistant", "content": json.dumps({"tool": "count_products", "args": count},

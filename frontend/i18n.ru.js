@@ -91,7 +91,7 @@
     "ticket.outside_hint": "Этого товара нет в базе. Добавьте его: сфотографируйте с двух сторон и введите название.",
     "ticket.outside_hint_readonly": "Этого товара нет в базе — обратитесь к сотруднику, чтобы его добавили.",
     "ticket.kind_title": "Что это",
-    "ticket.kind_label": "Вид товара: {kind}",
+    "ticket.kind_label": "Категория: {kind}",
     "ticket.kind_no_name": "Точное название определить не удалось.",
     "kind.drink": "Напиток",
     "kind.dairy": "Молочный продукт",
@@ -1042,7 +1042,24 @@
     "filters.no_photo": "Без фото",
     "filters.no_barcode": "Без штрих-кода",
     "assistant.tool.staff_list": "список сотрудников",
-    "assistant.tool.backup_status": "резервные копии"
+    "assistant.tool.backup_status": "резервные копии",
+    "group.catgroup": "По группам",
+    "filters.group_label": "Группа «{name}»",
+    "products.own_groups": "Группы своих категорий",
+    "products.own_groups_hint": "Здесь категории, которые вы добавили сами. По умолчанию они в группе «Прочее» — выберите другую, если нужно. Сами товары не меняются.",
+    "products.own_groups_error": "Группы своих категорий не загрузились. Обновите страницу.",
+    "audit.catalog.category_group_changed": "Изменена группа своей категории",
+    "server.category_group_unknown": "Такой группы нет.",
+    "server.category_group_fixed": "Группу можно выбрать только для своей категории.",
+    "server.category_not_found": "Такой категории нет ни у одного товара.",
+    "group_name.food": "Продукты",
+    "group_name.drinks": "Напитки",
+    "group_name.sweets": "Сладости и снеки",
+    "group_name.kids": "Детское",
+    "group_name.beauty": "Красота и здоровье",
+    "group_name.household": "Для дома",
+    "group_name.fashion": "Одежда, обувь, сумки",
+    "group_name.other": "Прочее"
   };
   if (root.I18N) root.I18N.add("ru", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

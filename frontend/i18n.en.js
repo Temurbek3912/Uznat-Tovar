@@ -91,7 +91,7 @@
     "ticket.outside_hint": "This product is not in the database. Add it: photograph it from two sides and enter the name.",
     "ticket.outside_hint_readonly": "This product is not in the database — please ask a staff member to add it.",
     "ticket.kind_title": "What it is",
-    "ticket.kind_label": "Product type: {kind}",
+    "ticket.kind_label": "Category: {kind}",
     "ticket.kind_no_name": "The exact name could not be determined.",
     "kind.drink": "Drink",
     "kind.dairy": "Dairy product",
@@ -1042,7 +1042,24 @@
     "filters.no_photo": "No photos",
     "filters.no_barcode": "No barcode",
     "assistant.tool.staff_list": "the staff list",
-    "assistant.tool.backup_status": "backups"
+    "assistant.tool.backup_status": "backups",
+    "group.catgroup": "By group",
+    "filters.group_label": "“{name}” group",
+    "products.own_groups": "Groups of your own categories",
+    "products.own_groups_hint": "These are the categories you added yourself. By default they are in the “Other” group — choose another one if needed. The products themselves do not change.",
+    "products.own_groups_error": "The groups of your own categories did not load. Refresh the page.",
+    "audit.catalog.category_group_changed": "Group of an own category changed",
+    "server.category_group_unknown": "There is no such group.",
+    "server.category_group_fixed": "You can choose a group only for your own category.",
+    "server.category_not_found": "No product has this category.",
+    "group_name.food": "Food",
+    "group_name.drinks": "Drinks",
+    "group_name.sweets": "Sweets and snacks",
+    "group_name.kids": "Kids",
+    "group_name.beauty": "Beauty and health",
+    "group_name.household": "For home",
+    "group_name.fashion": "Clothes, shoes, bags",
+    "group_name.other": "Other"
   };
   if (root.I18N) root.I18N.add("en", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

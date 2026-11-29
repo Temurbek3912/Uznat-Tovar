@@ -26,6 +26,8 @@ EXPECTED = {
     ("POST", "/identify"): "CATALOG_READ",
     ("GET", "/customer-qr"): "CATALOG_READ",                # QR страницы покупателя — любому сотруднику (2026-11-16)
     ("GET", "/customer-qr/print.png"): "CATALOG_READ",
+    ("GET", "/category-groups"): "CATALOG_READ",            # группы своих категорий (2026-11-29): видят все…
+    ("PUT", "/category-groups"): "CATALOG_WRITE",           # …а меняет только admin
 }
 
 

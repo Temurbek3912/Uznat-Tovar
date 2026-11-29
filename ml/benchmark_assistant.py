@@ -482,7 +482,7 @@ def count_truth(db, spec: tuple) -> dict:
         p = next(p for p in active if p.sku == spec[1])
         return {"numbers": [int(p.expected_price)]}
     if kind == "top":
-        rows = [p for p in active if p.category == spec[1] and p.expected_price is not None]
+        rows = [p for p in active if p.category in spec[1].split(";") and p.expected_price is not None]
         top = max(p.expected_price for p in rows)
         return {"names": [p.name for p in rows if p.expected_price == top]}
     rows = active
@@ -575,11 +575,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--only", default="", help="только фразы с этим текстом")
     ap.add_argument("--out", default="", help="записать подробности в JSON")
     ap.add_argument("--pause", type=float, default=0.0, help="пауза между фразами, с (видеокарта остывает)")
-    ap.add_argument("--set", choices=("phrases", "dialogs", "counts", "owner", "prices"), default="phrases",
+    ap.add_argument("--set", choices=("phrases", "dialogs", "counts", "groups", "owner", "prices"), default="phrases",
                     help="phrases — 126 фраз (ml/assistant_phrases); dialogs — разговоры (ml/assistant_dialogs); "
                          "counts — вопросы «сколько» (ml/assistant_counts); owner — всё, что спрашивает владелец, "
                          "на 4 языках, с «Сделать» на временной базе (ml/assistant_owner_questions); prices — "
-                         "контрольные просьбы о ценах (ml/assistant_price_control)")
+                         "контрольные просьбы о ценах (ml/assistant_price_control); groups — вопросы о группах категорий "
+                         "и просьбы изменить группу (ml/assistant_groups)")
     ap.add_argument("--copy", default=str(SHOP_COPY), help="копия базы магазина для --set counts (SQLite)")
     ap.add_argument("--catalog", default=str(BIG_CATALOG), help="копия товаров для длинного каталога (JSON)")
     a = ap.parse_args(argv)
@@ -588,6 +589,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows = run_counts(a.url, a.model, [q for q in QUESTIONS if a.only.lower() in q[0].lower()], Path(a.copy),
                           pause=a.pause)
         print(counts_summary(rows))
+    elif a.set == "groups":
+        from ml.assistant_groups import DIALOGS, QUESTIONS  # noqa: PLC0415
+        asked = run_counts(a.url, a.model, [q for q in QUESTIONS if a.only.lower() in q[0].lower()], Path(a.copy),
+                           pause=a.pause)
+        changed = run_dialogs(a.url, a.model, [d for d in DIALOGS if a.only.lower() in d["turns"][0]["say"].lower()],
+                              Path(a.catalog), pause=a.pause)
+        print(counts_summary(asked))
+        print(dialog_summary(changed))
+        rows = asked + changed
     elif a.set in ("dialogs", "owner", "prices"):
         if a.set == "owner":
             from ml.assistant_owner_questions import DIALOGS  # noqa: PLC0415

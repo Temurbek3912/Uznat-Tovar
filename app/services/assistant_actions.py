@@ -18,7 +18,7 @@ import re
 
 from app.core import text_search
 from app.db.models import PRODUCT_ACTIVE, PRODUCT_ARCHIVED, Product, ProductBarcodeORM
-from app.services import category_words, price_list, shop_card
+from app.services import categories, category_words, group_words, price_list, shop_card
 from app.services.barcode import explain_invalid, normalize_code, search_keys
 from app.services.catalog_upload import (
     DEFAULT_BRAND,
@@ -336,6 +336,12 @@ def bulk_select(db, where: str, query: str, status: str) -> list[Product]:
     # раз приняла «gazak» (снеки) за «Газированные напитки» (2026-11-17).
     by_words = set()
     if where == "category":
+        group = group_words.only_group(query, {p.category for p in products if p.category})
+        if group and group != ("sweets",):
+            # «Oziq-ovqat narxini 5% ga oshiring»: по словарю это одна «Бакалея», а владелец просил всю группу (2026-11-29).
+            # «Сладости и снеки» — обе категории группы, отбор полный.
+            names = ", ".join(categories.RU_BY_KIND[k] for code in group for k in categories.GROUP_BY_CODE[code].kinds)
+            raise ActionError(f"«{query}» — это группа категорий, а за один раз меняется одна категория. Напишите, какая: {names}.")
         by_words = set(category_words.matching_categories(query, sorted({p.category for p in products if p.category})))
     return [p for p in products
             if (key and (key in _norm(getattr(p, where)) or (lat and lat in _latin(getattr(p, where)))))

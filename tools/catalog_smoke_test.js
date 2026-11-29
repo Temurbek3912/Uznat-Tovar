@@ -86,6 +86,14 @@ const names = (list) => list.map((p) => p.sku).join(",");
   });
 
   await test("группы по категории и бренду: по алфавиту, «без значения» последней, порядок внутри группы сохраняется; «без групп» — одна группа", async () => {
+    assert.strictEqual(C.GROUP_CODES.length, 8);
+    assert.strictEqual(C.groupOf(" Бакалея "), "food"); assert.strictEqual(C.groupOf("Игрушки"), "kids");
+    assert.strictEqual(C.groupOf("Моя полка"), "other"); assert.strictEqual(C.groupOf("Моя полка", { "Моя полка": "food" }), "food");
+    assert.strictEqual(C.groupOf("Моя полка", { "Моя полка": "constructor" }), "other");      // испорченная запись
+    assert.strictEqual(C.groupOf("Бакалея", { "Бакалея": "other" }), "food");                 // категории программы не переносятся
+    assert.strictEqual(C.groupOf("constructor"), "other"); assert.strictEqual(C.groupOf(""), ""); assert.strictEqual(C.groupOf("Без категории"), "");
+    assert.deepStrictEqual(C.ownCategories([{ category: "Бакалея" }, { category: "Я" }, { category: "А" }, { category: "А" }, { category: "" }], "ru"),
+      [{ value: "А", count: 2 }, { value: "Я", count: 1 }]);
     const g = C.groupProducts(ITEMS, "category", "ru");
     assert.deepStrictEqual(g.map((x) => `${x.key || "∅"}:${names(x.items)}`), ["Клавиатуры:A3,A4", "Мыши:A1,A2,A7", "Наушники:A5", "∅:A6"]);
     assert.deepStrictEqual(C.groupProducts(ITEMS, "brand", "ru").map((x) => x.key), ["Delta", "Nordic", "Orbit"]);

@@ -144,6 +144,12 @@
           <button id="listViewBtn" type="button" class="btn btn--secondary"></button>
         </div>
         <p class="notice notice--danger" id="listError" role="alert" hidden></p>
+        <details class="more" id="ownGroups" hidden>
+          <summary data-i18n="products.own_groups">Группы своих категорий</summary>
+          <p class="hint" data-i18n="products.own_groups_hint">Здесь категории, которые вы добавили сами. По умолчанию они в группе «Прочее» — выберите другую, если нужно. Сами товары не меняются.</p>
+          <div id="ownGroupsList"></div>
+          <p class="notice notice--danger" id="ownGroupsError" role="alert" hidden></p>
+        </details>
         <div id="productList" hidden></div>
         <p class="blank" id="listEmpty" hidden data-i18n="products.list_empty">Пока нет ни одного товара. Добавьте первый.</p>
         <p class="hint" id="listNote" role="status" hidden></p>

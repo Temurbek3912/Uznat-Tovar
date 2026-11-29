@@ -180,12 +180,12 @@ const byText = (host, text) => buttons(host).find((b) => b.textContent.includes(
     assert.strictEqual(u.host.byClass("ticket__name")[0].textContent, "Poyabzal");
   });
 
-  await test("нет в базе с названием: название крупно и строка «Вид товара: …»; неизвестный код вида не показывается", async () => {
+  await test("нет в базе с названием: название крупно и строка «Категория: …»; неизвестный код вида не показывается", async () => {
     const s = setup("ru"); s.render({ state: "not_in_catalog", guess: { name: "Santal Artesian Water", brand: "Santal", kind: "drink" } });
     assert.strictEqual(s.host.byClass("ticket__name")[0].textContent, "Santal Artesian Water");
-    assert.ok(s.text().includes("Вид товара: Напиток"));
+    assert.ok(s.text().includes("Категория: Напитки"));
     const x = setup("ru"); x.render({ state: "not_in_catalog", guess: { name: "Снек", kind: "weapons" } });
-    assert.ok(!x.text().includes("Вид товара") && !x.text().includes("kind."));
+    assert.ok(!x.text().includes("Категория") && !x.text().includes("kind."));
   });
 
   await test("в ticket.js нет innerHTML/outerHTML/insertAdjacentHTML/eval", async () => {

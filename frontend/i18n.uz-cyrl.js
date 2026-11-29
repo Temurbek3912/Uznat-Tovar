@@ -92,7 +92,7 @@
     "ticket.outside_hint": "Бу маҳсулот базада йўқ. Уни қўшинг: икки томондан суратга олинг ва номини киритинг.",
     "ticket.outside_hint_readonly": "Бу маҳсулот базада йўқ — уни қўшишлари учун ходимга мурожаат қилинг.",
     "ticket.kind_title": "Бу нима",
-    "ticket.kind_label": "Маҳсулот тури: {kind}",
+    "ticket.kind_label": "Категория: {kind}",
     "ticket.kind_no_name": "Аниқ номини аниқлаб бўлмади.",
     "kind.drink": "Ичимлик",
     "kind.dairy": "Сут маҳсулоти",
@@ -1043,7 +1043,24 @@
     "filters.no_photo": "Сурати йўқ",
     "filters.no_barcode": "Штрих-коди йўқ",
     "assistant.tool.staff_list": "ходимлар рўйхатини",
-    "assistant.tool.backup_status": "захира нусхаларни"
+    "assistant.tool.backup_status": "захира нусхаларни",
+    "group.catgroup": "Гуруҳлар бўйича",
+    "filters.group_label": "«{name}» гуруҳи",
+    "products.own_groups": "Ўз категорияларингиз гуруҳлари",
+    "products.own_groups_hint": "Бу ерда сиз ўзингиз қўшган категориялар. Одатда улар «Бошқалар» гуруҳида — керак бўлса, бошқасини танланг. Маҳсулотларнинг ўзи ўзгармайди.",
+    "products.own_groups_error": "Ўз категорияларингиз гуруҳлари юкланмади. Саҳифани янгиланг.",
+    "audit.catalog.category_group_changed": "Ўз категориясининг гуруҳи ўзгартирилди",
+    "server.category_group_unknown": "Бундай гуруҳ йўқ.",
+    "server.category_group_fixed": "Гуруҳни фақат ўз категориянгиз учун танлаш мумкин.",
+    "server.category_not_found": "Бундай категория ҳеч бир маҳсулотда йўқ.",
+    "group_name.food": "Озиқ-овқат",
+    "group_name.drinks": "Ичимликлар",
+    "group_name.sweets": "Ширинликлар ва газаклар",
+    "group_name.kids": "Болалар маҳсулотлари",
+    "group_name.beauty": "Гўзаллик ва саломатлик",
+    "group_name.household": "Уй учун",
+    "group_name.fashion": "Кийим, пойабзал, сумкалар",
+    "group_name.other": "Бошқалар"
   };
   if (typeof module === "object" && module.exports) module.exports = dict;
   if (root.I18N) root.I18N.add("uz-Cyrl", dict);

@@ -45,6 +45,7 @@ function boot(opts) {
   const routes = [
     [/\/auth\/me$/, () => (typeof me === "function" ? me() : json(200, me))],
     [/\/auth\/login$/, (u, o) => (opts.login ? opts.login(u, o) : json(200, { access_token: "new-token" }))],
+    [/\/catalog\/category-groups$/, (u, o) => (opts.groups ? opts.groups(u, o) : json(200, { own: {} }))],
     [/\/catalog\/products\/upload$/, (u, o) => (opts.upload ? opts.upload(u, o) : json(202, { task_id: "t1", name: "Новый", photos: 3, warnings: [] }))],
     [/\/catalog\/products\/tasks\//, (u, o) => (opts.task ? opts.task(u, o) : json(200, { state: "done" }))],
     [/\/catalog\/products\/[^/?]+\/photos$/, (u, o) => (opts.photos ? opts.photos(u, o) : json(202, { task_id: "t2", name: "Товар 1", photos: 2, warnings: [] }))],
@@ -55,7 +56,7 @@ function boot(opts) {
   ];
   const fetch = async (url, o) => {
     calls.push({ url, opts: o || {} });
-    for (const [re, h] of routes) if (re.test(url) && (!/\/catalog\/products\/[^/?]+$/.test(url) || (o && o.method) === "PATCH" || re !== routes[6][0])) return h(url, o || {});
+    for (const [re, h] of routes) if (re.test(url) && (!/\/catalog\/products\/[^/?]+$/.test(url) || (o && o.method) === "PATCH" || re !== routes[7][0])) return h(url, o || {});
     throw new Error("unhandled fetch: " + url);
   };
   class FormDataFake { constructor() { this.items = []; } append(k, v, n) { this.items.push([k, v, n]); } get(k) { const f = this.items.find((x) => x[0] === k); return f ? f[1] : null; } all(k) { return this.items.filter((x) => x[0] === k); } }
@@ -511,6 +512,29 @@ const sorted = (a) => a.slice().sort();
       s.$("editPhotos").byTag("button")[0].click(); await sleep(15); await flush();
       assert.ok(s.text("editPhotosNote").length > 0 && s.shown("editPhotosNote"), "ошибка сервера видна у фото");
     });
+  });
+
+  await test("группы своих категорий: видны только свои; выбранная группа отправляется и сразу видна в фильтре; отказ сервера — прежняя группа и понятный текст", async () => {
+    const items = [P(1, { category: "Моя полка" }), P(2, { category: "Бакалея" }), P(3, { category: "Без категории" })];
+    const picks = (s) => s.$("ownGroupsList").byClass("select");
+    await withPage({ list: items, groups: (u, o) => json(200, { own: (o.method || "GET") === "PUT" ? { "Моя полка": JSON.parse(o.body).group } : { "Моя полка": "kids" } }) }, async (s) => {
+      assert.ok(s.shown("ownGroups"));
+      assert.deepStrictEqual(picks(s).map((p) => [p.getAttribute("data-category"), p.value]), [["Моя полка", "kids"]]);
+      assert.strictEqual(picks(s)[0].byTag("option").length, 8);
+      picks(s)[0].value = "food"; picks(s)[0].dispatch("change"); await sleep(15); await flush();
+      const put = s.by("PUT", /category-groups$/);
+      assert.strictEqual(put.length, 1); assert.deepStrictEqual(JSON.parse(put[0].opts.body), { category: "Моя полка", group: "food" });
+      assert.strictEqual(picks(s)[0].value, "food");
+      const heads = s.$("productList").byClass("check--group").map((r) => r.byClass("check__text")[0].textContent + " " + r.byClass("check__n")[0].textContent);
+      assert.deepStrictEqual(heads, ["Продукты 2"]);
+      s.i18n.setLang("uz"); assert.strictEqual(picks(s)[0].byTag("option")[0].textContent, "Oziq-ovqat");
+    });
+    await withPage({ list: items, groups: (u, o) => ((o.method || "GET") === "PUT" ? json(422, { detail: "…", code: "category_not_found" }) : json(200, { own: {} })) }, async (s) => {
+      picks(s)[0].value = "food"; picks(s)[0].dispatch("change"); await sleep(15); await flush();
+      assert.strictEqual(picks(s)[0].value, "other");
+      assert.ok(s.shown("ownGroupsError")); assert.strictEqual(s.text("ownGroupsError"), "Такой категории нет ни у одного товара.");
+    });
+    await withPage({ list: [P(2, { category: "Бакалея" })] }, async (s) => { assert.ok(!s.shown("ownGroups")); });
   });
 
   await test("тема переключается кнопкой и запоминается; меню — общее (shell.js); при закрытии страницы миниатюры из памяти освобождаются", async () => {

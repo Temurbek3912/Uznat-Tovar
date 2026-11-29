@@ -1,7 +1,8 @@
-/* Экран «Товары»: список с поиском, фильтрами (категория, бренд, цена, «с фото / ценой / штрих-кодом» и «без …»), группировкой и сортировкой.
+/* Экран «Товары»: список с поиском, фильтрами (группы с категориями внутри, бренд, цена, «с фото / ценой / штрих-кодом» и «без …»), группировкой и сортировкой.
    Логика — catalog.js; здесь только отрисовка. Всё из базы попадает на страницу через textContent. На телефоне панель фильтров открывается
    поверх списка («Фильтры (N)»), на ноутбуке стоит слева. Группы сворачиваются. Цена в полях вводится числом, применяется по Enter/уходу из поля.
    ProductList.create(document, hostElement, {t, onOpen(product), photoUrl(product), loadThumb(product), getLang()}) -> {setItems, refresh, setState, state}.
+   Флажок группы отбирает все её категории; отбор всегда хранится списком категорий (state.filters.categories). state.ownGroups — группы своих категорий владельца.
    photoUrl — готовый адрес картинки (если открывается без авторизации). loadThumb — когда фото отдаётся только с заголовком авторизации: функция вернёт обещание
    с адресом (blob:) или null; зовётся ЛЕНИВО — когда строка подъехала к экрану (IntersectionObserver; без него — сразу), только для товаров с photo_count > 0. */
 (function (root, factory) {
@@ -14,7 +15,7 @@
   var Catalog = root.Catalog || (typeof require === "function" ? require("./catalog.js") : null);
   var Ticket = root.Ticket || (typeof require === "function" ? require("./ticket.js") : null);
   var SORTS = ["new", "name", "price_asc", "price_desc"];
-  var GROUPS = ["none", "category", "brand"];
+  var GROUPS = ["none", "catgroup", "category", "brand"];
   // «без …»: [поле, подпись, противоположное поле «только с …»]
   var MISSING = [["missingPrice", "filters.no_price", "onlyWithPrice"], ["missingPhoto", "filters.no_photo", "onlyWithPhoto"], ["missingBarcode", "filters.no_barcode", "onlyWithBarcode"]];
 
@@ -31,14 +32,29 @@
     var t = deps.t || function (k) { return k; };
     var Icons = deps.icons || root.Icons;
     var lang = function () { return deps.getLang ? deps.getLang() : "ru"; };
-    var state = { items: [], filters: Catalog.emptyFilters(), sort: "new", group: "none", collapsed: {}, filtersOpen: false };
+    var state = { items: [], filters: Catalog.emptyFilters(), sort: "new", group: "none", collapsed: {}, filtersOpen: false, ownGroups: {} };
     var el = {};                                              // ссылки на части страницы
 
     function icon(name, size) { return Icons ? Icons.make(doc, name, { size: size || 18 }) : null; }
     function catName(v) { var I = root.I18N; return I && I.category ? I.category(v) : v; }   // «Сладости» -> на языке человека
     function labelOf(kind, value) {
-      if (!value) return t(kind === "category" ? "list.no_category" : "list.no_brand");
+      if (!value) return t(kind === "brand" ? "list.no_brand" : "list.no_category");
+      if (kind === "catgroup") return t("group_name." + value);
       return kind === "category" ? catName(value) : value;
+    }
+    function categoriesOfGroup(code) {                        // все категории группы среди загруженных товаров (а не только видимые при этом поиске)
+      var seen = {};
+      state.items.forEach(function (p) { if (code && Catalog.groupOf(p.category, state.ownGroups) === code) seen[p.category || ""] = true; });
+      return Object.keys(seen);
+    }
+    function groupState(code) {                               // сколько категорий группы выбрано: "all" | "some" | "none"
+      var all = categoriesOfGroup(code), on = all.filter(function (v) { return state.filters.categories.indexOf(v) !== -1; });
+      return !on.length ? "none" : on.length === all.length ? "all" : "some";
+    }
+    function toggleGroup(code, on) {
+      var inside = categoriesOfGroup(code);
+      var rest = state.filters.categories.filter(function (v) { return inside.indexOf(v) === -1; });
+      state.filters.categories = on ? rest.concat(inside) : rest;
     }
 
     function select(id, labelKey, values, keyOf, current, onChange) {
@@ -109,10 +125,25 @@
         if (!options.length) return;
         var set = node(doc, "fieldset", "filters__group");
         set.appendChild(node(doc, "legend", "filters__legend", t(g[2])));
-        options.forEach(function (o) {
-          set.appendChild(checkbox(labelOf(g[0], o.value), o.count, f[g[1]].indexOf(o.value) !== -1, function (on) {
+        function option(host, o) {
+          var row = checkbox(labelOf(g[0], o.value), o.count, f[g[1]].indexOf(o.value) !== -1, function (on) {
             state.filters[g[1]] = toggleIn(state.filters[g[1]], o.value, on); refreshBody();
-          }, g[1] + ":" + o.value));
+          }, g[1] + ":" + o.value);
+          host.appendChild(row);
+        }
+        if (g[0] !== "category") options.forEach(function (o) { option(set, o); });
+        else Catalog.categoryTree(options, state.ownGroups).forEach(function (branch) {       // группа, под ней — её категории
+          if (!branch.code) { branch.options.forEach(function (o) { option(set, o); }); return; }
+          var how = groupState(branch.code);
+          var head = checkbox(labelOf("catgroup", branch.code), branch.count, how === "all", function (on) { toggleGroup(branch.code, on); refreshBody(); }, "catgroup:" + branch.code);
+          head.className = "check check--group";
+          var box = head.firstChild;
+          box.indeterminate = how === "some";
+          box.setAttribute("aria-label", t("filters.group_label", { name: labelOf("catgroup", branch.code) }) + ", " + branch.count);   // «Напитки» — и группа, и категория
+          set.appendChild(head);
+          var inside = node(doc, "div", "filters__inside");
+          branch.options.forEach(function (o) { option(inside, o); });
+          set.appendChild(inside);
         });
         panel.appendChild(set);
       });
@@ -216,7 +247,11 @@
       var summary = node(doc, "div", "plist__summary");
       summary.appendChild(node(doc, "p", "plist__found", t("list.found", { count: t("items.count", { n: shown.length }) })));
       var chips = node(doc, "div", "plist__chips");
-      f.categories.forEach(function (v) { active.push([labelOf("category", v), function () { state.filters.categories = toggleIn(f.categories, v, false); }]); });
+      var whole = Catalog.GROUP_CODES.filter(function (code) { return categoriesOfGroup(code).length > 1 && groupState(code) === "all"; });
+      whole.forEach(function (code) { active.push([t("filters.group_label", { name: labelOf("catgroup", code) }), function () { toggleGroup(code, false); }]); });   // выбрана вся группа — одна плашка, а не по одной на категорию
+      f.categories.forEach(function (v) {
+        if (whole.indexOf(Catalog.groupOf(v, state.ownGroups)) === -1) active.push([labelOf("category", v), function () { state.filters.categories = toggleIn(state.filters.categories, v, false); }]);
+      });
       f.brands.forEach(function (v) { active.push([labelOf("brand", v), function () { state.filters.brands = toggleIn(f.brands, v, false); }]); });
       if (f.priceMin !== null || f.priceMax !== null) active.push([t("filters.price") + ": " + (f.priceMin !== null ? Ticket.formatPrice(f.priceMin) : "…") + "–" + (f.priceMax !== null ? Ticket.formatPrice(f.priceMax) : "…"), function () { state.filters.priceMin = null; state.filters.priceMax = null; }]);
       [["onlyWithPrice", "filters.with_price"], ["onlyWithPhoto", "filters.with_photo"], ["onlyWithBarcode", "filters.with_barcode"]].forEach(function (o) {
@@ -247,7 +282,7 @@
         box.appendChild(empty);
         return;
       }
-      Catalog.groupProducts(Catalog.sortProducts(shown, state.sort, lang()), state.group, lang()).forEach(function (g) {
+      Catalog.groupProducts(Catalog.sortProducts(shown, state.sort, lang()), state.group, lang(), state.ownGroups).forEach(function (g) {
         var section = node(doc, "section", "group");
         var ul = node(doc, "ul", "group__list");
         ul.setAttribute("role", "list");

@@ -26,7 +26,8 @@ from app.core import text_search
 from app.core.security import CurrentUser, Permission, utcnow
 from app.db.models import PRODUCT_ACTIVE, PRODUCT_ARCHIVED, Product, ProductBarcodeORM, ScanEventORM
 from app.services import assistant_actions as actions
-from app.services import category_words, price_list, scan_log, shop_events
+from app.services import (categories, category_groups, category_words, group_words, price_list, scan_log,
+                          shop_events)
 from app.services.barcode import search_keys
 from app.services.catalog_upload import DEFAULT_BRAND, DEFAULT_CATEGORY
 from app.services.product_images import PhotoRegistry
@@ -120,11 +121,46 @@ def _no_category(p: Product) -> bool:
 
 # --- инструменты -----------------------------------------------------------------------------------------------------------------
 
+def group_counts(db, products, lang: str = "ru") -> dict[str, int]:
+    """{название группы: сколько товаров} — все 8 групп; товары без категории ни в одну не входят."""
+    own = category_groups.own_groups(db)
+    counts = Counter(categories.group_of(p.category, own) for p in products)
+    return {categories.group_label(code, lang): counts[code] for code in categories.GROUP_BY_CODE}
+
+
+def in_groups(db, products, codes) -> list[Product]:
+    own = category_groups.own_groups(db)
+    return [p for p in products if categories.group_of(p.category, own) in codes]
+
+
+def _in_groups_or(db, products, codes, cats) -> list[Product]:
+    """Товары групп и ещё названных категорий («еда и напитки»); порядок сохраняется."""
+    inside = {p.id for p in in_groups(db, products, codes)}
+    return [p for p in products if p.id in inside or p.category in cats]
+
+
+def group_categories(db, codes) -> list[str]:
+    """Категории товаров в продаже из этих групп (и свои категории владельца), по алфавиту."""
+    own = category_groups.own_groups(db)
+    return sorted(c for (c,) in _active(db).with_entities(Product.category).distinct().all()
+                  if categories.group_of(c, own) in codes)
+
+
+def own_categories(db) -> list[str]:
+    """Свои категории владельца (не из списка программы) — у любых товаров."""
+    return sorted(c for (c,) in db.query(Product.category).distinct().all()
+                  if categories.is_known(c) and not categories.kind_of_category(c))
+
+
+def _group_codes(args: dict) -> list[str]:
+    return [c for c in re.split(r"[\s,]+", _text(args, "group")) if c in categories.GROUP_BY_CODE]
+
+
 def catalog_overview(db, args: dict) -> dict:
     products = _active(db).all()
     ids = [p.id for p in products]
     photos, codes = _photo_counts(db, ids), _codes_of(db, ids)
-    categories = Counter((p.category or DEFAULT_CATEGORY) for p in products)
+    by_category = Counter((p.category or DEFAULT_CATEGORY) for p in products)
     priced = sorted((p for p in products if p.expected_price is not None), key=lambda p: (-p.expected_price, p.sku or ""))
     return {
         "active": len(products),
@@ -134,8 +170,10 @@ def catalog_overview(db, args: dict) -> dict:
         "without_price": sum(1 for p in products if p.expected_price is None),
         "without_brand": sum(1 for p in products if _no_brand(p)),
         "without_category": sum(1 for p in products if _no_category(p)),
-        "categories": [{"name": _cut(name), "count": n} for name, n in categories.most_common(15)],
-        "categories_total": len(categories),
+        # Групп категорий здесь нет нарочно: с ними живая qwen3-vl-4b (2026-11-29) на «Qanday kategoriyalar bor?» выдумывала
+        # категории — верно 5 из 10 вместо 10 из 10. На вопрос о группах отвечает программа (assistant.groups_text).
+        "categories": [{"name": _cut(name), "count": n} for name, n in by_category.most_common(15)],
+        "categories_total": len(by_category),
         # «Какой самый дорогой товар?» — живая qwen3-vl-4b (2026-11-24) без этих строк отвечала «у нас нет цен на товары».
         "most_expensive": [{"name": _cut(p.name), "price": p.expected_price} for p in priced[:3]],
         "cheapest": [{"name": _cut(p.name), "price": p.expected_price} for p in priced[::-1][:3]],
@@ -177,8 +215,9 @@ def find_products(db, args: dict) -> dict:
     out = {"query": query, "total": total, "items": [_row(p, codes, photos) for p in products]}
     if by_word:
         out["note"] = f"Точного совпадения нет; найдено по слову «{by_word}» — проверь, тот ли это товар."
-    named = _category_named(db, query) if total else []
-    if named:
+    group = group_words.only_group(query, own_categories(db))
+    named = group_categories(db, group) if group else _category_named(db, query) if total else []
+    if group or named:
         # «Сколько у нас видов сладостей?»: модель искала «сладости» и отвечала «2» — слово есть в названиях двух товаров, а в
         # категории «Сладости» их 107 (2026-11-28). Названа категория — ответ о ней: её товары и её число; товары, где слово
         # есть в названии, — отдельно (by_name).
@@ -188,14 +227,16 @@ def find_products(db, args: dict) -> dict:
         ids = [p.id for p in rows]
         codes, photos = _codes_of(db, ids), _photo_counts(db, ids)
         top = in_cat.filter(Product.expected_price.isnot(None)).order_by(Product.expected_price.desc(), Product.sku).first()
+        what = (f"группа {', '.join('«' + categories.group_label(c, 'ru') + '»' for c in group)} "
+                f"(категории: {', '.join(named) or 'пока пусто'})" if group else f"категория {', '.join(named)}")
         out = {"query": query, "category": ", ".join(named), "category_total": cat_total, "total": cat_total,
                "items": [_row(p, codes, photos) for p in rows],
                "category_items": [{"name": _cut(p.name), "price": p.expected_price} for p in rows[:5]],
                **({"most_expensive": {"name": _cut(top.name), "price": top.expected_price}} if top else {}),
                "by_name_total": total, "by_name": [_cut(p.name, 60) for p in products[:5]],
-               "summary": (f"«{_cut(query, 40)}» — это категория {', '.join(named)}: в ней {cat_total} товаров. Отдельно: "
+               "summary": (f"«{_cut(query, 40)}» — это {what}: в ней {cat_total} товаров. Отдельно: "
                            f"слово «{_cut(query, 40)}» есть в названии {total} товаров (by_name).")}
-    if not total:
+    if not total and not group:
         # «Gazaklar narxini 10% oshiring»: модель искала категорию как товар и отвечала «не найдено» (2026-11-17). Слово —
         # категория по словарю языков: говорим модели, какая это категория в каталоге.
         cats = category_words.matching_categories(query, sorted({c for (c,) in _active(db).with_entities(Product.category)
@@ -235,19 +276,27 @@ _COUNT_SUMMARY = {
     "ru": "{what}: {n}.", "uz": "{what}: {n} ta.", "uz-Cyrl": "{what}: {n} та.", "en": "{what}: {n}.",
 }
 _COUNT_WORDS = {
-    "ru": {"all": "Товаров в продаже", "cat": "Товаров в категории {c}", "brand": "Товаров {b}",
+    "ru": {"all": "Товаров в продаже", "cat": "Товаров в категории {c}", "group": "Товаров в группе {c}",
+           "mix": "Товаров в группе {g} и в категории {c}",
+           "also": " Во всей группе {g}{inside}: {n}.", "inside": " (категории: {c})", "brand": "Товаров {b}",
            "photo": "без фото", "barcode": "без штрихкода", "price": "без цены", "brand_f": "без бренда",
            "category": "без категории", "from": "цена от {v} сум", "to": "цена до {v} сум",
            "no_cat": "Категории «{c}» в каталоге нет. Есть: {cats}.", "no_brand": "Товаров «{b}» в каталоге нет."},
-    "uz": {"all": "Sotuvdagi mahsulotlar", "cat": "{c} kategoriyasidagi mahsulotlar", "brand": "{b} mahsulotlari",
+    "uz": {"all": "Sotuvdagi mahsulotlar", "cat": "{c} kategoriyasidagi mahsulotlar",
+           "group": "{c} guruhidagi mahsulotlar", "mix": "{g} guruhi va {c} kategoriyasidagi mahsulotlar", "also": " Butun {g} guruhida{inside}: {n} ta.",
+           "inside": " (kategoriyalar: {c})", "brand": "{b} mahsulotlari",
            "photo": "rasmsiz", "barcode": "shtrixkodsiz", "price": "narxsiz", "brand_f": "brendsiz",
            "category": "kategoriyasiz", "from": "narxi {v} soʻmdan", "to": "narxi {v} soʻmgacha",
            "no_cat": "Katalogda «{c}» kategoriyasi yoʻq. Bor: {cats}.", "no_brand": "Katalogda «{b}» mahsulotlari yoʻq."},
-    "uz-Cyrl": {"all": "Сотувдаги маҳсулотлар", "cat": "{c} категориясидаги маҳсулотлар", "brand": "{b} маҳсулотлари",
+    "uz-Cyrl": {"all": "Сотувдаги маҳсулотлар", "cat": "{c} категориясидаги маҳсулотлар",
+                "group": "{c} гуруҳидаги маҳсулотлар", "mix": "{g} гуруҳи ва {c} категориясидаги маҳсулотлар", "also": " Бутун {g} гуруҳида{inside}: {n} та.",
+                "inside": " (категориялар: {c})", "brand": "{b} маҳсулотлари",
                 "photo": "расмсиз", "barcode": "штрихкодсиз", "price": "нархсиз", "brand_f": "брендсиз",
                 "category": "категориясиз", "from": "нархи {v} сўмдан", "to": "нархи {v} сўмгача",
                 "no_cat": "Каталогда «{c}» категорияси йўқ. Бор: {cats}.", "no_brand": "Каталогда «{b}» маҳсулотлари йўқ."},
-    "en": {"all": "Products for sale", "cat": "Products in the {c} category", "brand": "{b} products",
+    "en": {"all": "Products for sale", "cat": "Products in the {c} category",
+           "group": "Products in the {c} group", "mix": "Products in the {g} group and the {c} category", "also": " In the whole {g} group{inside}: {n}.",
+           "inside": " (categories: {c})", "brand": "{b} products",
            "photo": "without photo", "barcode": "without barcode", "price": "without price", "brand_f": "without brand",
            "category": "without category", "from": "price from {v} UZS", "to": "price up to {v} UZS",
            "no_cat": "There is no «{c}» category. There are: {cats}.",
@@ -265,27 +314,43 @@ def _money(value: float) -> str:
 def count_products(db, args: dict) -> dict:
     """Сколько товаров: категория, бренд, «без цены / фото / штрихкода / бренда / категории», цена от–до. Считает программа
     (модель только выбирает аргументы): владелец на «сколько у нас видов сладостей» получил «2» — find_products искал слово в
-    названиях, а в категории «Сладости» 107 товаров (2026-11-28). Итог: total, summary (готовая фраза на языке владельца),
-    5 примеров и самый дорогой товар среди найденных."""
+    названиях, а в категории «Сладости» 107 товаров (2026-11-28). group — коды групп категорий («продукты питания» — food);
+    group и category вместе — и то, и другое («еда и напитки»); also — код группы, число которой назвать отдельно («напитки» —
+    категория, а рядом вся группа «Напитки»). Итог: total, summary (готовая фраза на языке владельца), 5 примеров и самый дорогой товар среди найденных."""
     lang = args.get(LANG_ARG) if args.get(LANG_ARG) in _COUNT_WORDS else "ru"
     words = _COUNT_WORDS[lang]
     products = _active(db).order_by(Product.sku).all()
     cats_all = sorted({p.category for p in products if p.category and p.category != DEFAULT_CATEGORY})
     asked_cat, asked_brand = _text(args, "category"), _text(args, "brand")
+    groups = _group_codes(args)
     without = _text(args, "without").lower()
     if without and without not in COUNT_WITHOUT:
         raise ToolError("Аргумент without: одно из " + ", ".join(COUNT_WITHOUT) + ".")
     lo, hi = _price_arg(args, "price_from"), _price_arg(args, "price_to")
     out: dict = {}
     what = [words["all"]]
-    if asked_cat:
+    everything = products
+
+    def quoted(names) -> str:
+        return ", ".join(f"«{name}»" for name in names)
+
+    if groups:
+        cats = categories_in(asked_cat, [p.category for p in products]) if asked_cat else []
+        products = _in_groups_or(db, products, groups, cats)
+        out["groups"] = groups
+        labels = quoted(categories.group_label(g, lang) for g in groups)
+        what = [words["group"].format(c=labels)]
+        if cats:
+            out["category"] = cats
+            what = [words["mix"].format(g=labels, c=quoted(categories.label(c, lang) for c in cats))]
+    elif asked_cat:
         cats = categories_in(asked_cat, [p.category for p in products])
         if not cats:
             text = words["no_cat"].format(c=_cut(asked_cat, 40), cats=", ".join(cats_all))
             return {"total": 0, "category": [], "summary": text, "items": []}
         products = [p for p in products if p.category in cats]
         out["category"] = cats
-        what = [words["cat"].format(c=", ".join(f"«{c}»" for c in cats))]
+        what = [words["cat"].format(c=quoted(categories.label(c, lang) for c in cats))]
     if asked_brand:
         key = _key(asked_brand)
         # Бренд тот же или он есть в названии: «CocaCola 1» с брендом «Не указан» — тоже Coca-Cola.
@@ -299,33 +364,54 @@ def count_products(db, args: dict) -> dict:
             what = [words["brand"].format(b=_cut(asked_brand, 40))]
         else:
             what.append(_cut(asked_brand, 40))
+
+    def narrowed(rows: list[Product]) -> list[Product]:
+        if without:
+            ids = [p.id for p in rows]
+            if without == "photo":
+                photos = _photo_counts(db, ids)
+                rows = [p for p in rows if not photos.get(p.id)]
+            elif without == "barcode":
+                codes = _codes_of(db, ids)
+                rows = [p for p in rows if p.id not in codes]
+            else:
+                test = {"price": lambda p: p.expected_price is None, "brand": _no_brand, "category": _no_category}[without]
+                rows = [p for p in rows if test(p)]
+        if lo is not None or hi is not None:
+            rows = [p for p in rows if p.expected_price is not None and (lo is None or p.expected_price >= lo)
+                    and (hi is None or p.expected_price <= hi)]
+        return rows
+
+    products = narrowed(products)
     if without:
-        ids = [p.id for p in products]
-        if without == "photo":
-            photos = _photo_counts(db, ids)
-            products = [p for p in products if not photos.get(p.id)]
-        elif without == "barcode":
-            codes = _codes_of(db, ids)
-            products = [p for p in products if p.id not in codes]
-        else:
-            test = {"price": lambda p: p.expected_price is None, "brand": _no_brand, "category": _no_category}[without]
-            products = [p for p in products if test(p)]
         out["without"] = without
         what.append(words["brand_f" if without == "brand" else without])
-    if lo is not None or hi is not None:
-        products = [p for p in products if p.expected_price is not None and (lo is None or p.expected_price >= lo)
-                    and (hi is None or p.expected_price <= hi)]
-        if lo is not None:
-            what.append(words["from"].format(v=_money(lo)))
-        if hi is not None:
-            what.append(words["to"].format(v=_money(hi)))
+    if lo is not None:
+        what.append(words["from"].format(v=_money(lo)))
+    if hi is not None:
+        what.append(words["to"].format(v=_money(hi)))
     total = len(products)
     summary = _COUNT_SUMMARY[lang].format(what=", ".join(what), n=total)
-    if not (asked_cat or asked_brand or without or lo is not None or hi is not None):
+    if groups and total:                # «(Молочные продукты — 81, Бакалея — 47, …)»: видно, что вошло в группу
+        inside = Counter(p.category for p in products)
+        if len(inside) > 1:
+            summary = (summary[:-1] + " (" + ", ".join(f"{categories.label(c, lang)} — {n}" for c, n in inside.most_common())
+                       + ").")
+    if not (groups or asked_cat or asked_brand or without or lo is not None or hi is not None):
         archived = db.query(Product).filter(Product.status == PRODUCT_ARCHIVED).count()
         summary = COUNT_ALL_TEXT[lang].format(n=total, a=archived)
         out["archived"] = archived
         out["categories_total"] = len({p.category or DEFAULT_CATEGORY for p in products})
+    also = _text(args, "also")
+    if also in categories.GROUP_BY_CODE and not groups and not asked_brand:
+        whole = in_groups(db, everything, [also])
+        names = list(dict.fromkeys(p.category for p in whole))
+        whole = narrowed(whole)
+        if set(names) != set(out.get("category") or []):        # в группе одна эта категория — второе число лишнее
+            out["also"], out["also_total"] = also, len(whole)
+            inside = words["inside"].format(c=", ".join(sorted(categories.label(c, lang) for c in names)))
+            summary += words["also"].format(g=quoted([categories.group_label(also, lang)]), n=len(whole),
+                                            inside=inside if len(names) <= 4 else "")
     priced = [p for p in products if p.expected_price is not None]
     if priced and without != "price":
         top = max(priced, key=lambda p: (p.expected_price, p.sku or ""))
@@ -369,7 +455,11 @@ def products_missing(db, args: dict) -> dict:
     products = _active(db).order_by(Product.sku).all()
     asked = _text(args, "category")
     cats: list[str] = []
-    if asked and field != "category":
+    groups = _group_codes(args) if field != "category" else []
+    if groups:                          # «Какие продукты питания без фото?», «Какая еда и напитки без цены?»
+        cats = categories_in(asked, [p.category for p in products]) if asked else []
+        products = _in_groups_or(db, products, groups, cats)
+    elif asked and field != "category":
         # «Какие сладости без цены?» — только товары названной категории (2026-11-27: помощник называл и не сладости).
         cats = categories_in(asked, [p.category for p in products])
         products = [p for p in products if p.category in cats]
@@ -387,7 +477,11 @@ def products_missing(db, args: dict) -> dict:
     # Готовая фраза с числом: живая qwen3-vl-4b (2026-11-17) на «Сколько товаров без штрихкода?» брала первый товар списка,
     # смотрела его карточку и предлагала ему выдуманный штрихкод — вместо ответа числом.
     summary = f"Товаров {MISSING_LABELS[field]}: {len(found)} из {len(products)}."
-    if asked and field != "category":
+    if groups:
+        summary = (f"В группе {', '.join('«' + categories.group_label(g, 'ru') + '»' for g in groups)} "
+                   f"{'и в категории ' + ', '.join(cats) + ' ' if cats else ''}товаров "
+                   f"{MISSING_LABELS[field]}: {len(found)} из {len(products)}.")
+    elif asked and field != "category":
         summary = (f"В категории {', '.join(cats)} товаров {MISSING_LABELS[field]}: {len(found)} из {len(products)}." if cats
                    else f"Категории «{_cut(asked)}» в каталоге нет.")
     if len(found) > limit:
@@ -396,7 +490,8 @@ def products_missing(db, args: dict) -> dict:
         # «Убери в архив все газированные напитки» модель уводила сюда и отвечала «нет товаров без категории» (2026-11-17)
         summary += (f" Это товары БЕЗ {'категории' if field == 'category' else 'бренда'}. Если владелец просит изменить все "
                     f"товары какой-то {'категории' if field == 'category' else 'бренда'} — propose_bulk(where={field}, …).")
-    return {"field": field, "total": len(found), "summary": summary, **({"category": cats} if asked else {}),
+    return {"field": field, "total": len(found), "summary": summary, **({"groups": groups} if groups else {}),
+            **({"category": cats} if cats or (asked and not groups) else {}),
             "items": [{"sku": p.sku, "name": _cut(p.name)} for p in found[:limit]]}
 
 
@@ -857,16 +952,18 @@ TOOLS: tuple[Tool, ...] = (
          {"query": "", "limit": "до 20"}, find_products, required=("query",)),
     Tool("count_products", Permission.CATALOG_READ,
          "Сколько товаров: в категории, бренда, без цены/фото/штрихкода, в диапазоне цены.",
-         {"category": "", "brand": "", "without": "|".join(COUNT_WITHOUT), "price_from": "", "price_to": ""},
+         {"category": "", "brand": "", "without": "|".join(COUNT_WITHOUT), "price_from": "", "price_to": "", "group": "",
+          "also": ""},
          count_products, choices={"without": list(COUNT_WITHOUT)}, answer_next=True, wants_lang=True,
          for_model=False),
     Tool("products_missing", Permission.CATALOG_READ,
          "Товары без фото, штрихкода, цены, бренда или категории.",
-         {"field": "|".join(MISSING_FIELDS), "category": "", "limit": "до 20"}, products_missing,
+         {"field": "|".join(MISSING_FIELDS), "category": "", "group": "", "limit": "до 20"},
+         products_missing,
          # "category" модели не показывается: с ним живая qwen3-vl-4b (2026-11-28) на «Расмсиз товарлар қайсилар?» через раз
          # звала catalog_overview (без него 6 из 6 верно, с ним 2 из 4). Категорию из слов владельца подставляет программа
-         # (assistant.missing_in_category, missing_args).
-         required=("field",), choices={"field": list(MISSING_FIELDS)}, answer_next=True, hidden=("category",)),
+         # (assistant.missing_in_category, missing_args); группу — тоже она.
+         required=("field",), choices={"field": list(MISSING_FIELDS)}, answer_next=True, hidden=("category", "group")),
     Tool("similar_names", Permission.CATALOG_READ,
          "Дубли: товары с одинаковым названием.",
          {"limit": "до 20"}, similar_names),

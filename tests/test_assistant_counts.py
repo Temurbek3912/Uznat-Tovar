@@ -64,7 +64,7 @@ def test_count_products_counts_by_category_brand_missing_and_price(Shop):
         assert sweets["total"] == 6 and sweets["summary"] == "Товаров в категории «Сладости»: 6." and len(sweets["items"]) == 5
         assert sweets["most_expensive"] == {"name": "Alpen gold max fun 160 г", "price": 21000}
         assert T.count_products(db, {"category": "shirinliklar", "_lang": "uz"})["summary"] == \
-            "«Сладости» kategoriyasidagi mahsulotlar: 6 ta."
+            "«Shirinliklar» kategoriyasidagi mahsulotlar: 6 ta."        # название — на языке владельца, как на экране
         # бренд — тот же (без регистра и «é») или он в названии: «Alpen gold max fun» с брендом Mondelez — тоже Alpen Gold
         assert T.count_products(db, {"brand": "alpen gold"})["total"] == 3
         assert T.count_products(db, {"brand": "Coca Cola"})["total"] == 2
@@ -108,7 +108,8 @@ def test_count_arguments_come_from_the_owners_words(Shop):
         assert A.count_args(db, "Сут маҳсулотлари нечта?") == {"category": "Молочные продукты"}
         assert A.count_args(db, "Сколько сладостей без цены?") == {"category": "Сладости", "without": "price"}
         assert A.count_args(db, "Сколько у нас товаров Alpen Gold?") == {"brand": "Alpen Gold"}
-        assert A.count_args(db, "Сколько напитков дороже 10 тысяч?") == {"category": "Напитки", "price_from": 10001}
+        assert A.count_args(db, "Сколько напитков дороже 10 тысяч?") == \
+            {"category": "Напитки", "also": "drinks", "price_from": 10001}      # рядом называется вся группа «Напитки»
         assert A.count_args(db, "Narxi 5000 soʻmgacha mahsulotlar nechta?") == {"price_to": 5000}
         assert A.count_args(db, "Жами нечта маҳсулот бор?") == {}
         assert A.count_args(db, "Сколько у нас шоколада?") is None      # товар, а не категория: ищет модель, как раньше

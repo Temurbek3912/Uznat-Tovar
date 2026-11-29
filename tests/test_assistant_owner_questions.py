@@ -137,7 +137,7 @@ def test_all_of_a_category_to_or_from_the_archive_is_parsed_by_the_program(Shop)
 
 def test_english_category_words_and_questions(Shop):
     with Shop() as db:
-        assert A.count_args(db, "How many drinks do we have?") == {"category": "Напитки"}
+        assert A.count_args(db, "How many drinks do we have?") == {"category": "Напитки", "also": "drinks"}
         assert A.count_args(db, "how many snacks") == {"category": "Снеки"}
         assert A.count_args(db, "How many products have no price?") == {"without": "price"}
         assert A.missing_args(db, "Products with no price?") == {"field": "price"}

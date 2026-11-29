@@ -454,6 +454,16 @@ class AgentStateORM(Base):
     cameras_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class CategoryGroupORM(Base):
+    """Группа своей категории владельца: «Моя полка» -> food (этап 2 плана, 2026-11-29). Категории из списка программы
+    (app/services/categories.py) здесь не хранятся: их группы постоянные. Нет строки — группа «Прочее». Миграция 0012."""
+
+    __tablename__ = "category_groups"
+
+    category: Mapped[str] = mapped_column(String, primary_key=True)
+    group_code: Mapped[str] = mapped_column(String(16))               # categories.GROUP_BY_CODE
+
+
 class ScanEventORM(Base):
     """Один скан покупателя «Узнать товар» — для помощника владельца «почему не узнал» (решение владельца 2026-11-17, документ 16,
     §10.5). Только итог: когда, что ответила программа, какой товар или какое название вне базы. Кадра, адреса, устройства и

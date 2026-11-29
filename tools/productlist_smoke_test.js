@@ -106,9 +106,63 @@ function setup(lang, items, extra) {
 
   await test("счётчики у вариантов пересчитываются: после выбора бренда видно, сколько каких категорий останется", async () => {
     const s = setup();
-    assert.deepStrictEqual(s.counts(), { "Клавиатуры": "2", "Мыши": "2", "Наушники": "1", "Без категории": "1", Nordic: "3", Delta: "2", Orbit: "1" });
+    assert.deepStrictEqual(s.counts(), { "Прочее": "5", "Клавиатуры": "2", "Мыши": "2", "Наушники": "1", "Без категории": "1", Nordic: "3", Delta: "2", Orbit: "1" });
     s.check("Nordic");
-    assert.deepStrictEqual(s.counts(), { "Мыши": "2", "Наушники": "1", Nordic: "3", Delta: "2", Orbit: "1" });
+    assert.deepStrictEqual(s.counts(), { "Прочее": "3", "Мыши": "2", "Наушники": "1", Nordic: "3", Delta: "2", Orbit: "1" });
+  });
+
+  // ---- группы категорий (этап 2 плана)
+  const SHOP = [
+    P("S1", "Кефир", "", "Молочные продукты", 9000), P("S2", "Рис", "", "Бакалея", 15000), P("S3", "Кола", "", "Напитки", 9000), P("S4", "Чай", "", "Чай и кофе", 20000),
+    P("S5", "Халва", "", "Сладости", 12000), P("S6", "Свеча", "", "Моя полка", 5000), P("S7", "Неясно", "", "Без категории", null)
+  ];
+  const row = (s, label, group) => s.host.byClass("check").find((r) => r.byClass("check__text")[0].textContent === label && (r.className.includes("check--group")) === group);
+  const tick = (s, label, group, on) => { const box = row(s, label, group).byClass("check__box")[0]; box.checked = on; box.dispatch("change"); };
+
+  await test("группы: порядок групп, внутри — их категории, счётчик группы — сумма; «Без категории» отдельно, пустых групп нет", async () => {
+    const s = setup("ru", SHOP);
+    assert.deepStrictEqual(s.host.byClass("check--group").map((r) => r.byClass("check__text")[0].textContent + " " + r.byClass("check__n")[0].textContent),
+      ["Продукты 2", "Напитки 2", "Сладости и снеки 1", "Прочее 1"]);
+    assert.deepStrictEqual(s.host.byClass("filters__inside").map((g) => g.byClass("check__text").map((x) => x.textContent)),
+      [["Бакалея", "Молочные продукты"], ["Напитки", "Чай и кофе"], ["Сладости"], ["Моя полка"]]);
+    assert.ok(row(s, "Без категории", false));
+    assert.strictEqual(row(s, "Напитки", true).byClass("check__box")[0].getAttribute("aria-label"), "Группа «Напитки», 2");
+  });
+
+  await test("группы: флажок группы отбирает все её категории, флажок категории — только её; плашка одна на всю группу и снимает её", async () => {
+    const s = setup("ru", SHOP);
+    tick(s, "Напитки", true, true);
+    assert.deepStrictEqual(s.rows(), ["Кола", "Чай"]);
+    assert.deepStrictEqual(s.host.byClass("chip--filter").map((c) => c.textContent), ["Группа «Напитки»"]);
+    tick(s, "Чай и кофе", false, false);                       // сняли одну категорию — осталась категория «Напитки»
+    assert.deepStrictEqual(s.rows(), ["Кола"]);
+    const box = row(s, "Напитки", true).byClass("check__box")[0];
+    assert.ok(!box.checked && box.indeterminate === true);
+    assert.deepStrictEqual(s.host.byClass("chip--filter").map((c) => c.textContent), ["Напитки"]);
+    tick(s, "Продукты", true, true);
+    assert.strictEqual(s.rows().length, 3);
+    s.host.byClass("chip--filter")[0].click();                 // плашка группы «Продукты»
+    assert.deepStrictEqual(s.rows(), ["Кола"]);
+    tick(s, "Напитки", true, true); tick(s, "Напитки", true, false);
+    assert.strictEqual(s.rows().length, 7);
+  });
+
+  await test("группы: поиск меняет счётчики, но группа по-прежнему отбирает все свои категории", async () => {
+    const s = setup("ru", SHOP);
+    s.search("кола");
+    assert.deepStrictEqual(s.counts(), { "Напитки": "1", "Без бренда": "1" });
+    tick(s, "Напитки", true, true);
+    s.search("");
+    assert.deepStrictEqual(s.rows(), ["Кола", "Чай"]);
+  });
+
+  await test("группы: своя категория — в выбранной владельцем группе; «По группам» — разделы в порядке групп, «Без категории» последним; узбекский", async () => {
+    const s = setup("uz", SHOP);
+    s.list.setState({ ownGroups: { "Моя полка": "household" }, group: "catgroup" });
+    assert.deepStrictEqual(s.groups(), ["Oziq-ovqat", "Ichimliklar", "Shirinliklar va gazaklar", "Uy uchun", "Kategoriyasiz"]);
+    assert.ok(row(s, "Uy uchun", true) && !row(s, "Boshqalar", true));
+    tick(s, "Uy uchun", true, true);
+    assert.deepStrictEqual(s.rows(), ["Свеча"]);
   });
 
   await test("варианты без товаров скрыты, но уже выбранный не пропадает, даже если из-за поиска стал пустым (счётчик 0)", async () => {

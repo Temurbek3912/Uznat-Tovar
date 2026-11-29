@@ -11,6 +11,39 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
+  // Группы категорий (этап 2 плана, согласованы владельцем 2026-11-28): 8 групп сверху, внутри — 26 категорий программы.
+  // Тот же список, что app/services/categories.py, GROUPS (сверяет tests/test_category_groups.py).
+  var CATEGORY_GROUPS = {"food": ["Молочные продукты", "Бакалея", "Соусы и специи", "Заморозка", "Консервы", "Хлеб и выпечка", "Мясо и рыба", "Овощи и фрукты"], "drinks": ["Напитки", "Чай и кофе"], "sweets": ["Сладости", "Снеки"], "kids": ["Детские товары", "Игрушки"], "beauty": ["Косметика и гигиена", "Лекарства"], "household": ["Бытовая химия", "Товары для дома", "Товары для животных"], "fashion": ["Одежда", "Обувь", "Сумки", "Аксессуары"], "other": ["Электроника", "Канцтовары", "Табак (21+)"]};
+  var GROUP_CODES = Object.keys(CATEGORY_GROUPS), OTHER_GROUP = "other", NO_CATEGORY = "Без категории";
+  var GROUP_BY_CATEGORY = {};
+  GROUP_CODES.forEach(function (code) { CATEGORY_GROUPS[code].forEach(function (name) { GROUP_BY_CATEGORY[name] = code; }); });
+  function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+  /** Категория владельца, а не из списка программы: для неё можно выбрать группу. «Без категории» — не категория. */
+  function isOwnCategory(category) {
+    var name = String(category || "").trim();
+    return !!name && name !== NO_CATEGORY && !has(GROUP_BY_CATEGORY, name);
+  }
+  /** Код группы: «Бакалея» -> "food"; своя категория — по выбору владельца (own: {категория: код}), иначе «Прочее»; без категории -> "". */
+  function groupOf(category, own) {
+    var name = String(category || "").trim();
+    if (!name || name === NO_CATEGORY) return "";
+    if (has(GROUP_BY_CATEGORY, name)) return GROUP_BY_CATEGORY[name];
+    return own && has(own, name) && has(CATEGORY_GROUPS, own[name]) ? own[name] : OTHER_GROUP;
+  }
+  /** Варианты категорий -> дерево для фильтра: [{code, count, options}] в порядке групп; товары без категории — последними (code ""). */
+  function categoryTree(options, own) {
+    return GROUP_CODES.concat("").map(function (code) {
+      var inside = (options || []).filter(function (o) { return groupOf(o.value, own) === code; });
+      return { code: code, options: inside, count: inside.reduce(function (sum, o) { return sum + o.count; }, 0) };
+    }).filter(function (g) { return g.options.length; });
+  }
+  /** Свои категории владельца среди товаров: [{value, count}] по алфавиту. */
+  function ownCategories(items, lang) {
+    return facetCounts((items || []).filter(function (p) { return isOwnCategory(p.category); }), null, "category", "", lang)
+      .sort(function (a, b) { return collator(lang).compare(a.value, b.value); });
+  }
+
   function norm(value) {
     return String(value == null ? "" : value).toLocaleLowerCase("ru").replace(/ё/g, "е")
       .replace(/[\u02BB\u02BC\u2018\u2019'`\u00B4]/g, "").replace(/\s+/g, " ").trim();
@@ -95,8 +128,14 @@
     return indexed.map(function (x) { return x.p; });
   }
 
-  /** Группы: by = "category" | "brand" | "none". Группы по алфавиту, «без значения» — последней. Внутри группы порядок сохраняется. */
-  function groupProducts(items, by, lang) {
+  /** Разделы списка: by = "catgroup" | "category" | "brand" | "none". Группы категорий — в своём порядке, остальное по алфавиту, «без значения» — последним.
+      Внутри раздела порядок сохраняется. own — группы своих категорий ({категория: код}). */
+  function groupProducts(items, by, lang, own) {
+    if (by === "catgroup") {
+      return GROUP_CODES.concat("").map(function (code) {
+        return { key: code, items: (items || []).filter(function (p) { return groupOf(p.category, own) === code; }) };
+      }).filter(function (g) { return g.items.length; });
+    }
     if (by !== "category" && by !== "brand") return [{ key: "", items: (items || []).slice() }];
     var map = {}, keys = [];
     (items || []).forEach(function (p) {
@@ -125,5 +164,6 @@
     return v && Object.prototype.hasOwnProperty.call(MISSING, v) ? MISSING[v] : "";
   }
 
-  return { norm: norm, emptyFilters: emptyFilters, filterProducts: filterProducts, facets: facets, sortProducts: sortProducts, groupProducts: groupProducts, activeCount: activeCount, missingFromSearch: missingFromSearch };
+  return { norm: norm, emptyFilters: emptyFilters, filterProducts: filterProducts, facets: facets, sortProducts: sortProducts, groupProducts: groupProducts, activeCount: activeCount, missingFromSearch: missingFromSearch,
+    CATEGORY_GROUPS: CATEGORY_GROUPS, GROUP_CODES: GROUP_CODES, groupOf: groupOf, isOwnCategory: isOwnCategory, categoryTree: categoryTree, ownCategories: ownCategories };
 });

@@ -757,6 +757,27 @@ def missing_args(db, said: str) -> dict | None:
     return out
 
 
+# «Что ищут покупатели?», «Xaridorlar nima qidiradi?», «What do shoppers look for?» (по тексту category_words.latin): названы
+# покупатели, и «что» стоит рядом с «ищут» — «Покупатели ищут молоко, оно есть?» сюда не относится.
+_SHOPPER = re.compile(r"\b(?:pokupatel|klient|haridor|mizhoz|mijoz|customer|shopper|client|buyer)")
+_SOUGHT = re.compile(r"\b(?:chto|chego|kakie|kakoy)\b[^,.!?;]{0,40}\b(?:ishch|iska|iskal|zaprashiva)\w*"
+                     r"|\b(?:nima|nimalar|qanday|qaysi)\w*\b[^,.!?;]{0,40}\b(?:qidir|izla)\w*"
+                     r"|\b(?:what|which)\b[^,.!?;]{0,40}\b(?:search|look(?:ing|ed)?\s+for)\w*")
+_WEEKS = re.compile(r"(?:(\d{1,2})\s*)?\b(?:nedel|hafta|week)")
+_DAYS_SAID = re.compile(r"(\d{1,2})\s*(?:dn|den|kun|day)")
+
+
+def shoppers_days(said: str) -> int | None:
+    """Вопрос «что ищут покупатели» → за сколько дней отвечать (не сказано — 30). None — вопрос о другом."""
+    text = category_words.latin(said or "")
+    if not (_SHOPPER.search(text) and _SOUGHT.search(text)) or command_words.wants_change(said or ""):
+        return None
+    days, weeks = _DAYS_SAID.search(text), _WEEKS.search(text)
+    if days:
+        return int(days.group(1)) or 1
+    return 7 * (int(weeks.group(1) or 1) or 1) if weeks else 30
+
+
 _TOP_TEXT = {
     "ru": ("Самый дорогой: {name} — {price} сум.", "Самый дешёвый: {name} — {price} сум.", "Цен у этих товаров нет."),
     "uz": ("Eng qimmati: {name} — {price} soʻm.", "Eng arzoni: {name} — {price} soʻm.", "Bu mahsulotlarning narxi yoʻq."),
@@ -1513,6 +1534,14 @@ def chat(db, user: CurrentUser, messages, lang: str, settings, http_post=None, c
         if listed is not None:
             return Reply(text="", tools=[{"name": "price_list", "ok": True}], seconds=round(clock() - started, 1),
                          proposal=listed)
+    days = shoppers_days(history[-1]["content"]) if "scan_problems" in names else None
+    if days is not None:
+        # Списки «искали» и «снимали» живая модель путала и теряла — отвечает программа (assistant_tools.shopper_answer).
+        text = assistant_tools.shopper_answer(db, days, lang)
+        if len(text) > MAX_REPLY_CHARS:              # не уместилось — без последних строк, а не с половиной строки
+            text = text[:MAX_REPLY_CHARS].rpartition("\n")[0]
+        return Reply(text=text,
+                     tools=[{"name": "scan_problems", "ok": True}], seconds=round(clock() - started, 1))
     if can_propose:
         # Смена бренда понятна из слов владельца — карточку готовит программа без модели (§10.12).
         meant = (brand_meant(db, history) or field_meant(db, history) or uz_price_meant(db, history)

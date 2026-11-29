@@ -194,3 +194,61 @@ def test_owner_summary_and_hints_say_what_to_add_and_what_needs_a_photo_or_price
         assert out["shoppers"]["not_found"] == [{"query": "айран", "times": 1}]
         assert "добавьте фото" in out["shoppers"]["needs"][0]["advice"]
         assert len(json.dumps(out, ensure_ascii=False)) < assistant.MAX_RESULT_CHARS
+
+
+SHOPPER_QUESTIONS = {
+    "ru": "Что ищут покупатели и чего нет в каталоге?", "uz": "Xaridorlar nima qidiradi va katalogda nima yoʻq?",
+    "uz-Cyrl": "Харидорлар нима қидиряпти ва каталогда нима йўқ?",
+    "en": "What do shoppers look for that is not in the catalog?",
+}
+SHOPPER_TITLES = {      # что искали / искали, а нет / сканировали, а нет — три разных списка
+    "ru": ("Что ищут чаще всего", "Искали, а в каталоге нет: 1", "Сканировали, а в каталоге нет: 1"),
+    "uz": ("Eng koʻp nima qidirishadi", "Qidirishgan, katalogda yoʻq: 1", "Skanerlashdi, lekin katalogda yoʻq: 1"),
+    "uz-Cyrl": ("Энг кўп нима қидиришади", "Қидиришган, каталогда йўқ: 1", "Сканерлашди, лекин каталогда йўқ: 1"),
+    "en": ("Most searched", "Searched for, not in the catalog: 1", "Scanned but not in the catalog: 1"),
+}
+
+
+@pytest.mark.parametrize("lang", list(SHOPPER_QUESTIONS))
+def test_what_shoppers_look_for_is_answered_by_the_program_in_the_owners_language(env, lang):
+    """Живая модель (2026-11-29) теряла поиск, называла сканы поиском и по-узбекски отвечала по-русски."""
+    from types import SimpleNamespace
+
+    from app.core.security import CurrentUser, Role
+    from app.db.models import ScanEventORM
+    from app.services import assistant
+
+    def model(*_a, **_k):
+        raise AssertionError("модель не нужна")
+
+    settings = SimpleNamespace(naming_enabled=True, assistant_enabled=True, naming_vision_url="http://127.0.0.1:1/v1",
+                               naming_vision_model="m")
+    now = utcnow()
+    with env.Session() as db:
+        db.add(ShopEventORM(at=now, kind="open", visit="v1"))
+        for n, (visit, query, found) in enumerate((("v1", "qatiq {x}", 0), ("v2", "qatiq {x}", 0), ("v3", "coca", 7))):
+            db.add(ShopEventORM(at=now + timedelta(seconds=n), kind="search", visit=visit, query=query, found=found))
+        db.add(ScanEventORM(at=now, status="not_in_catalog", guess_name="computer mouse"))
+        db.commit()
+        reply = assistant.chat(db, CurrentUser(id="u1", username="o", role=Role.ADMIN),
+                               [{"role": "user", "content": SHOPPER_QUESTIONS[lang]}], lang, settings, http_post=model)
+    assert reply.tools == [{"name": "scan_problems", "ok": True}] and reply.proposal is None
+    parts = {block.split("\n")[0].rstrip(":"): block for block in reply.text.split("\n\n")
+             if block.split("\n")[0].rstrip(":") in SHOPPER_TITLES[lang]}
+    searched, not_found, scanned = (parts[title] for title in SHOPPER_TITLES[lang])
+    assert "coca" in searched and "7" in searched and "qatiq {x}" in searched
+    assert "qatiq {x}" in not_found and "2" in not_found and "coca" not in not_found and "computer mouse" not in not_found
+    assert "computer mouse" in scanned and "qatiq" not in scanned
+
+
+def test_only_the_question_about_shopper_searches_is_answered_by_the_program():
+    from app.services.assistant import shoppers_days
+
+    for said, days in (("Что искали клиенты за неделю?", 7), ("Чего ищут покупатели за 2 недели", 14),
+                       ("Какие товары искали покупатели за 10 дней?", 10), ("Mijozlar nimani qidiryapti?", 30),
+                       ("What are customers searching for?", 30), *((q, 30) for q in SHOPPER_QUESTIONS.values())):
+        assert shoppers_days(said) == days, said
+    for said in ("Покупатели ищут молоко, оно есть?", "Какие товары без фото?", "Что ты умеешь искать?",
+                 "Какие товары плохо узнаются и что с ними сделать?", "Покупатели ищут Фанту, поставь цену 9000",
+                 "Xaridorlar sut soʻrayapti, bormi?", "What do customers scan?"):
+        assert shoppers_days(said) is None, said

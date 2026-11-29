@@ -617,6 +617,42 @@ def shopper_activity(db, args: dict) -> dict:
     return out
 
 
+def shopper_answer(db, days: int, lang: str) -> str:
+    """Готовый ответ на «Что ищут покупатели и чего нет в каталоге?» — теми же словами, что сводки страницы помощника
+    (frontend/i18n.<язык>.js). Живая qwen3-vl-4b (2026-11-29) пересказывала данные плохо: по-узбекски в 5 ответах из 6 о поиске
+    не было ни слова, сканы («computer mouse») называла поиском, а найденное в каталоге («coca») не называла вовсе."""
+    def say(key: str, **values) -> str:
+        return _page_label("assistant." + key, lang).format(**values)
+
+    days = max(1, min(int(days), shop_events.KEEP_DAYS))
+    rep, scans = shopper_report(db, days), scan_report(db, days)
+    blocks: list[list[str]] = []
+    if not rep["started"]:
+        blocks.append([say("shoppers_not_started")])
+    elif not rep["visits"] and not rep["searches"] and not any(rep["kinds"].values()):
+        blocks.append([say("shoppers_none")])
+    else:
+        k = rep["kinds"]
+        blocks.append([say("shoppers_line", days=rep["days"], visits=rep["visits"], photos=k["photo"], barcodes=k["barcode"],
+                           searches=rep["searches"], cards=k["card"], recs=k["rec"])])
+
+    def block(title: str, rows: list[str], total: int = 0, tip: str = "") -> None:
+        if rows:
+            more = [say("scans_more", shown=len(rows), total=total)] if total > len(rows) else []
+            blocks.append([title, *("- " + r for r in rows), *more, *([tip] if tip else [])])
+
+    block(say("shoppers_searched") + ":", [say("shoppers_searched_row", **s) for s in rep["searched"]])
+    block(say("shoppers_not_found", n=rep["not_found_total"]), [say("shoppers_not_found_row", **m) for m in rep["not_found"]],
+          rep["not_found_total"], say("shoppers_not_found_tip"))
+    missing = [say("scans_missing_row", name=m["name"] or f"{_NO_NAME[lang]} ({_kind_label(m['kind'], lang)})", times=m["times"])
+               for m in scans["missing"]]
+    block(say("scans_missing", n=scans["missing_total"]), missing, scans["missing_total"], say("scans_missing_tip"))
+    block(say("shoppers_needs", n=rep["needs_total"]),
+          [say("shoppers_viewed_row", name=n["name"], sku=n["sku"], views=n["views"]) + " — "
+           + "; ".join(say("shopper_tip." + t) for t in n["tips"]) for n in rep["needs"]], rep["needs_total"])
+    return "\n\n".join("\n".join(b) for b in blocks)
+
+
 HINT_DAYS = 30                  # подсказки по сканам — за 30 дней (как сводка сканов по умолчанию)
 HINT_NAMES = 3                  # названий в подсказке: «Fanta, Sprite, Pepsi и ещё 37»
 HINTS = ("empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing", "searched_missing", "viewed_needs")

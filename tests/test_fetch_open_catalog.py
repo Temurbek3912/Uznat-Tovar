@@ -47,22 +47,52 @@ def test_rich_queries_and_alcohol_category():
     assert foc.category_of({"categories_tags": ["en:beers", "en:alcoholic-beverages"]}) == "Алкоголь (21+)"
 
 
-def test_tobacco_is_not_downloaded(tmp_path, monkeypatch):
-    """Категории «Табак (21+)» нет, но табак отсеивается: и по названию, и по виду на фото (папка с фото удаляется)."""
-    assert "tobacco" not in foc.RU_KINDS
-    monkeypatch.setattr(foc, "_photo_kind", lambda _p: "tobacco")
-    assert foc.category_of({"categories_tags": []}, tmp_path / "x.jpg") == foc.TOBACCO_CATEGORY
+def _no_network(monkeypatch, photo_kind=""):
+    monkeypatch.setattr(foc, "_photo_kind", lambda _p: photo_kind)
     monkeypatch.setattr(foc, "download", lambda _url, path: bool(path.write_bytes(b"x")) or True)
     monkeypatch.setattr(foc.time, "sleep", lambda _s: None)
+
+
+def test_tobacco_is_kept_without_category_but_popular_skips_it(tmp_path, monkeypatch):
+    """Табак — не запрет (владелец, 2026-11-30): обычная загрузка его берёт «Без категории» (категории «Табак (21+)» нет),
+    и по названию, и по виду на фото. Загрузка самых сканируемых (--popular) отсеивает его, как раньше."""
+    assert "tobacco" not in foc.RU_KINDS
+    _no_network(monkeypatch, "tobacco")
+    assert foc.category_of({"categories_tags": []}, tmp_path / "x.jpg") == foc.TOBACCO_CATEGORY
     p = {"code": "123", "product_name": "Red 20", "images": {"1": {}}, "_src": next(iter(foc.IMAGE_HOSTS))}
-    assert foc._download_product(tmp_path, p) == (None, 0) and not (tmp_path / "UZ-123").exists()
-    shop = {**p, "images": {"1": {}, "front_en": {"imgid": "1", "rev": "2"}}}
-    assert foc._download_shop(tmp_path, shop) == (None, 0) and not (tmp_path / "UZ-123").exists()
+    front = {"1": {}, "front_en": {"imgid": "1", "rev": "2"}}
+    row, got = foc._download_product(tmp_path, p)                                   # табак — по виду на фото
+    assert got == 1 and row["category"] == "Без категории" and (tmp_path / "UZ-123" / "1.jpg").is_file()
+    shop = {**p, "code": "124", "images": front}
+    assert foc._download_shop(tmp_path, shop) == (None, 0) and not (tmp_path / "UZ-124").exists()
     monkeypatch.setattr(foc, "_photo_kind", lambda _p: "")
-    cig = {**p, "product_name": "Сигареты Winston"}
-    assert foc._download_product(tmp_path, cig) == (None, 0) and not (tmp_path / "UZ-123").exists()
-    row, got = foc._download_product(tmp_path, {**p, "product_name": "Pepsi 1 л"})
-    assert got == 1 and row["name"] == "Pepsi 1 л"
+    cig = {**p, "code": "125", "product_name": "Сигареты Winston"}
+    for category in (None, "", foc.TOBACCO_CATEGORY):                               # табак — по названию или по метке
+        row, got = foc._download_product(tmp_path, cig, category)
+        assert got == 1 and row["category"] == "Без категории" and (tmp_path / "UZ-125" / "1.jpg").is_file()
+    shop = {**cig, "code": "126", "images": front}
+    assert foc._download_shop(tmp_path, shop) == (None, 0) and not (tmp_path / "UZ-126").exists()
+    row, got = foc._download_product(tmp_path, {**p, "code": "127", "product_name": "Pepsi 1 л"}, "Напитки")
+    assert got == 1 and row["name"] == "Pepsi 1 л" and row["category"] == "Напитки"      # остальные — как раньше
+
+
+def _saved_categories(out):
+    with (out / "products.csv").open(encoding="utf-8-sig") as f:
+        return {r["sku"]: r["category"] for r in foc.csv.DictReader(f, delimiter=";")}
+
+
+def test_more_and_rich_keep_tobacco_without_the_removed_category(tmp_path, monkeypatch):
+    _no_network(monkeypatch)
+    src = next(iter(foc.IMAGE_HOSTS))
+    cig = {"code": "12345678", "product_name": "Сигареты Winston", "quantity": "20", "images": {"1": {}}, "_src": src}
+    pepsi = {"code": "12345679", "product_name": "Pepsi", "quantity": "1 л", "images": {"1": {}}, "_src": src}
+    monkeypatch.setattr(foc, "search_off", lambda *_a, **_k: [cig, pepsi])
+    monkeypatch.setattr(foc, "search_other", lambda *_a: [])
+    expected = {"UZ-12345678": "Без категории", "UZ-12345679": "Напитки"}
+    foc.fetch_more(tmp_path / "more", ["uzbekistan"], 10, 10, set())
+    assert _saved_categories(tmp_path / "more") == expected
+    foc.fetch_rich(tmp_path / "rich", ["winston"], ["uzbekistan"], 1, 10, False, set())
+    assert _saved_categories(tmp_path / "rich") == expected
 
 
 def test_enrich_does_not_bring_the_tobacco_category_back():

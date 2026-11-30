@@ -805,10 +805,59 @@ def shoppers_days(said: str) -> int | None:
     text = category_words.latin(said or "")
     if not (_SHOPPER.search(text) and _SOUGHT.search(text)) or command_words.wants_change(said or ""):
         return None
+    return _period_said(text)
+
+
+def _period_said(text: str) -> int:
+    """За сколько дней отвечать: «за 10 дней», «за 2 недели»; не сказано — 30 (text — category_words.latin)."""
     days, weeks = _DAYS_SAID.search(text), _WEEKS.search(text)
     if days:
         return int(days.group(1)) or 1
     return 7 * (int(weeks.group(1) or 1) or 1) if weeks else 30
+
+
+# «Почему программа не узнаёт товары?» (замер 2026-11-30: «Nega dastur tovarlarni tanimayapti?» — 0 из 10, модель шла в сводку
+# каталога или «товары без фото» и выдумывала причину). Отвечает программа — сводкой сканов (assistant_tools.scans_answer).
+# Вопрос разбирается по словам (category_words.latin): «почему», «не узнаёт», «товары» — и НИ ОДНОГО незнакомого слова.
+# «Почему не узнаёт Pepsi?», «почему покупатели не узнают…», «…напитки?», «…эти товары?», «…товары без фото?» — лишнее
+# слово, вопрос о другом: отвечает модель. Основы слов узкие: «olma» — ещё и «яблоко», «kun…» — начало «kungaboqar».
+_WHY = re.compile(r"\b(?:pochemu|otchego|iz-za\s+chego|nega|nimaga|(?:nima|ne)\s+uchun|why|how\s+come)\b")
+_NOT_RECOGNIZED = (
+    re.compile(r"\b(?:ne|ploho)\b.*\b(?:raspozn|uzna|opozna)\w*|\b(?:raspozn|uzna|opozna)\w*\s+ploho\b"),
+    re.compile(r"\btani(?:l?ma|y\s+olma|yolma|l?olma)\w*|\b(?:yomon|emon)\s+tani\w*"),
+    re.compile(r"\b(?:not|cannot|cant|doesnt|dont|didnt|isnt|arent|wont|poorly|badly|fail\w*)\b.*\brecogni[sz]\w*"
+               r"|\brecogni[sz]\w*(?:\s+\w+)?\s+(?:poorly|badly)\b"),
+)
+_GOODS = re.compile(r"\b(?:tovar|mahsulot|product|item|goods)")
+_GOODS_MANY = re.compile(r"\b(?:tovar(?:y|ov|am|ami|ah)|(?:tovar|mahsulot)lar\w*|products|items|goods)\b")
+_WHY_KNOWN = re.compile(
+    r"^(?:pochemu|otchego|iz-za|chego|nega|nimaga|nima|ne|uchun|why|how|come|"
+    r"raspozn\w*|uzna(?:y|e|va|t|l)\w*|opozna\w*|tani\w*|olma(?:y|d)\w*|recogni[sz]\w*|ploho|yomon|emon|yahshi|horosho|"
+    r"not|cannot|cant|can|doesnt|does|dont|do|didnt|did|isnt|is|arent|are|wont|poorly|badly|well|so|fail\w*|to|being|"
+    r"tovar(?:y|ov|am|ami|ah|a)?|(?:tovar|mahsulot)(?:lar)?(?:ni|i|ini|im|imni|imiz|imizni)?|products?|items?|goods|"
+    r"programm\w*|prilozheni\w*|sistem\w*|skaner\w*|kamer\w*|dastur\w*|ilova\w*|tizim\w*|program|app|system|scanner|camera|"
+    r"pokupatel(?:yam|ey)|klient(?:am|ov)|(?:haridor|mijoz)lar(?:ga|da)|"
+    r"u|v|nas|menya|moi|nashi|mozhet|mogut|nekotor\w*|mnogi\w*|vse|bazi|kop|hamma|barcha|some|many|all|any|our|my|the|in|"
+    r"katalog\w*|magazin\w*|dokon\w*|catalog|shop|store|bizning|mening|bizda|opyat|snova|seychas|yana|hozir|now|again|still|"
+    r"za|posledn\w*|nedel\w*|dn(?:i|ey|ya)|den|mesyats|hafta\w*|kun(?:da|lik|ichida|i)?|oy|ohirgi|ichida|weeks?|days?|month|last|past|"
+    r"for|over|this|during|\d{1,2})$")
+_WHY_THIS = re.compile(r"\bthis\b(?!\s+(?:week|month)\b)")          # «this week» — срок, «this product» — один товар
+
+
+def unrecognized_days(history: list[dict]) -> int | None:
+    """Вопрос «почему программа не узнаёт товары» → за сколько дней отвечать (не сказано — 30). None — вопрос о другом."""
+    said = _last_said(history)
+    text = category_words.latin(said).replace("’", "")
+    if not _WHY.search(text) or not any(r.search(text) for r in _NOT_RECOGNIZED) or not _GOODS.search(text):
+        return None
+    if not _GOODS_MANY.search(text) and len(_users(history)) > 1:
+        return None                              # «почему не узнаёт товар?» после разговора о Pepsi — это о Pepsi
+    if _WHY_THIS.search(text) or command_words.wants_change(said):
+        return None
+    if not all(_WHY_KNOWN.match(w) for w in re.findall(r"[^\W_]+(?:-[^\W_]+)*", text)):
+        return None
+    rest = _WEEKS.sub(" ", _DAYS_SAID.sub(" ", text))
+    return None if re.search(r"\d", rest) else _period_said(text)       # число — только срок
 
 
 # Какие у нас группы («Сколько групп?», «Qanday guruhlar bor?») — готовый ответ со всеми 8 группами и числами.
@@ -1635,9 +1684,12 @@ def chat(db, user: CurrentUser, messages, lang: str, settings, http_post=None, c
             return Reply(text="", tools=[{"name": "price_list", "ok": True}], seconds=round(clock() - started, 1),
                          proposal=listed)
     days = shoppers_days(history[-1]["content"]) if "scan_problems" in names else None
-    if days is not None:
+    why_days = unrecognized_days(history) if "scan_problems" in names and days is None else None
+    if days is not None or why_days is not None:
         # Списки «искали» и «снимали» живая модель путала и теряла — отвечает программа (assistant_tools.shopper_answer).
-        text = assistant_tools.shopper_answer(db, days, lang)
+        # «Почему не узнаёт товары» — тоже: модель звала не тот инструмент и выдумывала причину (assistant_tools.scans_answer).
+        text = (assistant_tools.shopper_answer(db, days, lang) if days is not None
+                else assistant_tools.scans_answer(db, why_days, lang))
         if len(text) > MAX_REPLY_CHARS:              # не уместилось — без последних строк, а не с половиной строки
             text = text[:MAX_REPLY_CHARS].rpartition("\n")[0]
         return Reply(text=text,

@@ -748,6 +748,43 @@ def shopper_answer(db, days: int, lang: str) -> str:
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
+def scans_answer(db, days: int, lang: str) -> str:
+    """Готовый ответ на «Почему программа не узнаёт товары?» — сводка сканов теми же словами и по тем же правилам, что на
+    странице помощника (scanSummary в frontend/assistant.js). Причин, которых нет в данных, в ответе нет."""
+    def say(key: str, **values) -> str:
+        return _page_label("assistant." + key, lang).format(**values)
+
+    rep = scan_report(db, days)
+    c = rep["counts"]
+    if not rep["started"]:
+        return say("scans_not_started")
+    blocks = [say("scans_line", days=rep["days"], scans=rep["scans"], matched=c["matched"], uncertain=c["uncertain"],
+                  missing=c["not_in_catalog"], unknown=c["unknown"])]
+    if not rep["scans"]:
+        return blocks[0] + "\n\n" + say("scans_none")       # в первой строке — срок: без него «за эти дни» непонятно
+
+    def block(title: str, rows: list[str], total: int, tip: str = "") -> None:
+        more = [say("scans_more", shown=len(rows), total=total)] if total > len(rows) else []
+        blocks.append("\n".join([title, *("- " + r for r in rows), *more, *([tip] if tip else [])]))
+
+    if rep["weak"]:
+        rows = []
+        for w in rep["weak"]:
+            tips = "; ".join(say("tip_code." + t) for t in w["tips"])
+            rows.append(say("scans_weak_row", **{k: w[k] for k in ("name", "sku", "scans", "unsure", "photos")})
+                        + (f" — {tips}" if tips else ""))
+        block(say("scans_weak", n=rep["weak_total"]), rows, rep["weak_total"])
+    elif c["matched"] + c["uncertain"]:
+        blocks.append(say("scans_all_good"))
+    if rep["missing"]:
+        block(say("scans_missing", n=rep["missing_total"]),
+              [say("scans_missing_row", name=m["name"] or f"{_NO_NAME[lang]} ({_kind_label(m['kind'], lang)})",
+                   times=m["times"]) for m in rep["missing"]], rep["missing_total"], say("scans_missing_tip"))
+    if rep["many_unknown"]:
+        blocks.append(say("scans_many_unknown"))
+    return "\n\n".join(blocks)
+
+
 HINT_DAYS = 30                  # подсказки по сканам — за 30 дней (как сводка сканов по умолчанию)
 HINT_NAMES = 3                  # названий в подсказке: «Fanta, Sprite, Pepsi и ещё 37»
 HINTS = ("empty", "no_photo", "no_price", "no_barcode", "same_name", "weak", "missing", "searched_missing", "viewed_needs")

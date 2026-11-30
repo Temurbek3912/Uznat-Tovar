@@ -144,7 +144,6 @@
     "category.electronics": "Electronics",
     "category.stationery": "Stationery",
     "category.toy": "Toys",
-    "category.tobacco": "Tobacco (21+)",
     "ticket.undetermined_title": "Could not identify the product",
     "ticket.empty_hint_readonly": "The catalog is still empty. Ask whoever manages it to add products.",
     "nav.admin": "Admin",

@@ -145,7 +145,6 @@
     "category.electronics": "Электроника",
     "category.stationery": "Канцелярия моллари",
     "category.toy": "Ўйинчоқлар",
-    "category.tobacco": "Тамаки (21+)",
     "ticket.undetermined_title": "Маҳсулотни аниқлаб бўлмади",
     "ticket.empty_hint_readonly": "Каталог ҳали тўлдирилмаган. Уни юритувчидан маҳсулотларни қўшишни сўранг.",
     "nav.admin": "Бошқарув",

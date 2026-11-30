@@ -144,7 +144,6 @@
     "category.electronics": "Elektronika",
     "category.stationery": "Kanselyariya mollari",
     "category.toy": "Oʻyinchoqlar",
-    "category.tobacco": "Tamaki (21+)",
     "ticket.undetermined_title": "Mahsulotni aniqlab boʻlmadi",
     "ticket.empty_hint_readonly": "Katalog hali toʻldirilmagan. Uni yurituvchidan mahsulotlarni qoʻshishni soʻrang.",
     "nav.admin": "Boshqaruv",

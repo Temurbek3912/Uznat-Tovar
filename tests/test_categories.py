@@ -20,7 +20,8 @@ FRONT = Path(__file__).resolve().parents[1] / "frontend"
 
 
 def test_every_kind_has_one_category_and_back():
-    assert sorted(c.kind for c in cats.CATEGORIES) == sorted(KIND_IDS)
+    assert sorted([c.kind for c in cats.CATEGORIES] + ["tobacco"]) == sorted(KIND_IDS)     # у табака вид есть, категории нет
+    assert cats.category_for_kind("tobacco") == "" and cats.kind_of_category("Табак (21+)") == ""
     assert len({c.ru for c in cats.CATEGORIES}) == len(cats.CATEGORIES)
     assert cats.category_for_kind("sweets") == "Сладости" and cats.kind_of_category(" Сладости ") == "sweets"
     assert cats.category_for_kind("nope") == "" and cats.kind_of_category("Моя полка") == ""
@@ -85,6 +86,14 @@ def test_unsure_stays_without_category():
     assert guess_category("Желание", [], None) is None
     assert guess_category("Желание", [], {k: 1 / len(KIND_IDS) for k in KIND_IDS}) is None
     assert guess_category("Желание", [], {"tea_coffee": 0.5, "drink": 0.5}).category == "Чай и кофе"   # 0,75/3,5 ≥ 0,2
+
+
+def test_tobacco_gets_no_category_and_not_a_wrong_one():
+    """Категории «Табак (21+)» нет (владелец, 2026-11-30): сама она не появляется, и чужую категорию сигареты не получают."""
+    assert guess_category("Сигареты Marlboro Red", [], None) is None
+    assert guess_category("Сигареты Marlboro Red", [], {"tobacco": 0.9, "snack": 0.1}) is None
+    assert guess_category("Red", [("Сладости", 0.75)], {"tobacco": 0.9, "sweets": 0.1}) is None
+    assert guess_category("Батончик", [("Сладости", 0.9)], {"tobacco": 0.1, "sweets": 0.9}).category == "Сладости"
 
 
 def test_without_model_its_weight_is_not_counted():

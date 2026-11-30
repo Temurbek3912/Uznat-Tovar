@@ -338,7 +338,7 @@ class CategoryGroupIn(BaseModel):
 @router.get("/category-groups")
 def get_category_groups(db: Session = Depends(get_db),
                         _user: CurrentUser = Depends(require_permission(Permission.CATALOG_READ))) -> dict:
-    """Группы своих категорий владельца: {"own": {категория: код группы}}. Группы 26 категорий программы постоянные — их
+    """Группы своих категорий владельца: {"own": {категория: код группы}}. Группы 25 категорий программы постоянные — их
     страница знает сама (frontend/i18n.js); своя категория без записи — в группе «Прочее»."""
     return {"own": category_groups.own_groups(db)}
 

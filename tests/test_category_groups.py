@@ -1,4 +1,4 @@
-"""Группы категорий (этап 2 плана docs/IMPROVEMENT_PLAN_2026-11-28.md): 8 групп сверху, внутри — прежние 26 категорий."""
+"""Группы категорий (этап 2 плана docs/IMPROVEMENT_PLAN_2026-11-28.md): 8 групп сверху, внутри — 25 категорий."""
 from __future__ import annotations
 
 import json
@@ -27,7 +27,7 @@ from tests.test_assistant import OWNER, SETTINGS, FakeModel  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 FRONT = ROOT / "frontend"
 
-# Состав, согласованный владельцем 28.11.2026. Записан здесь ещё раз, а не взят из программы.
+# Состав, согласованный владельцем 28.11.2026; «Табак (21+)» он убрал 30.11.2026. Записан здесь ещё раз, а не взят из программы.
 AGREED = {
     "food": ["Молочные продукты", "Бакалея", "Соусы и специи", "Заморозка", "Консервы", "Хлеб и выпечка", "Мясо и рыба",
              "Овощи и фрукты"],
@@ -37,7 +37,7 @@ AGREED = {
     "beauty": ["Косметика и гигиена", "Лекарства"],
     "household": ["Бытовая химия", "Товары для дома", "Товары для животных"],
     "fashion": ["Одежда", "Обувь", "Сумки", "Аксессуары"],
-    "other": ["Электроника", "Канцтовары", "Табак (21+)"],
+    "other": ["Электроника", "Канцтовары"],
 }
 
 
@@ -47,7 +47,7 @@ def test_groups_are_the_ones_the_owner_agreed_to():
     assert {g.code: [cats.RU_BY_KIND[k] for k in g.kinds] for g in cats.GROUPS} == AGREED
     assert [g.code for g in cats.GROUPS] == list(AGREED), "порядок групп"
     inside = [k for g in cats.GROUPS for k in g.kinds]
-    assert sorted(inside) == sorted(c.kind for c in cats.CATEGORIES) and len(inside) == 26, "каждая категория — ровно в одной группе"
+    assert sorted(inside) == sorted(c.kind for c in cats.CATEGORIES) and len(inside) == 25, "каждая категория — ровно в одной группе"
 
 
 def test_agreed_document_has_the_same_groups():

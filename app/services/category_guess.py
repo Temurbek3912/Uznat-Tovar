@@ -9,7 +9,8 @@
 
 Подсказки складываются с весами: у каждой категории — сумма «название назвало её» × 1, «доля голосов соседей» × 1 и «уверенность
 малой модели в этом виде» × 1,5; побеждает наибольшая сумма. Если её доля от всех весов ниже 0,2 — категория не ставится (лучше
-«Без категории», чем неверная). Веса и порог подобраны замером на каталоге владельца (ml/benchmark_categories.py, отчёт
+«Без категории», чем неверная). Победил табак — тоже не ставится: такой категории нет.
+Он всё равно участвует в подсчёте, чтобы сигареты не стали «Снеками» или «Сладостями». Веса и порог подобраны замером на каталоге владельца (ml/benchmark_categories.py, отчёт
 docs/benchmark/categories_report.md): верно 91 % названных против 84 % у «первое сработавшее правило».
 """
 from __future__ import annotations
@@ -62,7 +63,7 @@ def guess_category(name: str | None, neighbors: Sequence[tuple[str, float]] = ()
     """Название + соседи по фото + уверенность малой модели по видам -> категория или None (не уверены).
 
     kind_probs — {вид: доля уверенности} (KindScore.probs); None — модели нет, считается без неё (и её вес не учитывается)."""
-    from app.services.open_product_details import category_from_name  # noqa: PLC0415 — большой модуль правил
+    from app.services.open_product_details import TOBACCO_CATEGORY, category_from_name  # noqa: PLC0415 — большой модуль правил
 
     parts: dict[str, dict[str, float]] = {}
 
@@ -78,7 +79,7 @@ def guess_category(name: str | None, neighbors: Sequence[tuple[str, float]] = ()
     for category, weight in votes.items():
         add(category, "neighbors", W_NEIGHBORS * weight / total)
     for kind, prob in (kind_probs or {}).items():
-        category = category_for_kind(kind)
+        category = TOBACCO_CATEGORY if kind == "tobacco" else category_for_kind(kind)
         if category:
             add(category, "kind_model", W_KIND * float(prob))
     if not parts:
@@ -86,7 +87,7 @@ def guess_category(name: str | None, neighbors: Sequence[tuple[str, float]] = ()
     weights = W_NAME + W_NEIGHBORS + (W_KIND if kind_probs else 0.0)
     winner = max(parts, key=lambda c: sum(parts[c].values()))
     share = sum(parts[winner].values()) / weights
-    if share < min_share:
+    if share < min_share or winner == TOBACCO_CATEGORY:
         return None
     source = max(parts[winner], key=parts[winner].get)
     return CategoryGuess(winner, source, round(share, 3))

@@ -144,7 +144,6 @@
     "category.electronics": "Электроника",
     "category.stationery": "Канцтовары",
     "category.toy": "Игрушки",
-    "category.tobacco": "Табак (21+)",
     "ticket.undetermined_title": "Не удалось определить товар",
     "ticket.empty_hint_readonly": "Каталог ещё не заполнен. Попросите того, кто его ведёт, добавить товары.",
     "nav.admin": "Управление",

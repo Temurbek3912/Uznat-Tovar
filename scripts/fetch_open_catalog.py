@@ -113,6 +113,8 @@ def category_of(p: dict, first_photo: Path | None = None) -> str:
     kind = kind_for_categories(list(p.get("categories_tags") or []))
     if not kind and first_photo is not None:
         kind = _photo_kind(first_photo)
+    if kind == "tobacco":                              # категории нет — только метка, чтобы отсеять
+        return TOBACCO_CATEGORY
     return RU_KINDS.get(kind or "", "")
 
 
@@ -224,6 +226,10 @@ def _download_product(out: Path, p: dict, category: str | None = None, limit: in
     first = folder / f"{ids[0]}.jpg"
     if category is None:
         category = category_of(p, first if first.is_file() else None)
+    from app.services.open_product_details import category_from_name  # noqa: PLC0415
+    if (category or category_from_name(name)) == TOBACCO_CATEGORY:      # табак не берём никогда (решение владельца)
+        _drop_folder(folder)
+        return None, 0
     return {"sku": sku, "name": name[:120].rstrip(), "brand": brand_of(p), "category": category, "price": "", "barcode": barcode}, got
 
 
@@ -309,7 +315,7 @@ def fetch_more(out: Path, countries: list[str], total: int, per_kind: int, skip_
         if not name or not p.get("quantity") or not photo_ids(p.get("images") or {}):
             continue
         category = category_of(p, None) or category_from_name(name)
-        if category:
+        if category and category != TOBACCO_CATEGORY:
             candidates.append((category, p))
     picked = pick_varied(candidates, total, per_kind)
     print(f"Подходящих {len(candidates)}, беру {len(picked)} разных категорий")

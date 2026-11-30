@@ -2,7 +2,8 @@
 Единый список категорий товаров (задание владельца 2026-11-27: «оптимизировать классы» = навести порядок в категориях).
 
 Одна категория = один вид товара (app/services/product_kinds.py): «Сладости» — это вид `sweets`, «Обувь» — `footwear`. Так вид,
-который назвала модель по фото, сразу превращается в категорию каталога, а категория — в вид.
+который назвала модель по фото, сразу превращается в категорию каталога, а категория — в вид. Исключение — вид `tobacco`: он
+нужен, чтобы программа не приняла сигареты за другой товар, но категории у него нет (владелец убрал «Табак (21+)» 2026-11-30).
 
 В базе категория хранится по-русски (как и раньше: «Сладости»). На странице её подпись переводится на язык покупателя —
 словари страниц, ключи `category.<код>` (frontend/i18n.*.js); здесь переводы — для программы (помощник, замеры, тесты).
@@ -11,14 +12,12 @@
 Порядок — как у видов: от частых в продуктовом магазине к редким.
 
 Группы (этап 2 плана, согласованы владельцем 2026-11-28, docs/CATEGORY_GROUPS_2026-11-28.md): 8 крупных групп сверху, внутри —
-эти 26 категорий. В товаре хранится только категория; группу программа вычисляет по ней. Свои категории владельца — в группе
+эти 25 категорий. В товаре хранится только категория; группу программа вычисляет по ней. Свои категории владельца — в группе
 «Прочее» или в той, которую он выбрал (app/services/category_groups.py). «Без категории» ни в одну группу не входит.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-from app.services.open_product_details import TOBACCO_CATEGORY
 
 DEFAULT_CATEGORY = "Без категории"          # то же, что в catalog_upload / catalog_import
 
@@ -58,7 +57,6 @@ CATEGORIES: tuple[Category, ...] = (
     Category("electronics", "Электроника", "Elektronika", "Электроника", "Electronics"),
     Category("stationery", "Канцтовары", "Kanselyariya mollari", "Канцелярия моллари", "Stationery"),
     Category("toy", "Игрушки", "Oʻyinchoqlar", "Ўйинчоқлар", "Toys"),
-    Category("tobacco", TOBACCO_CATEGORY, "Tamaki (21+)", "Тамаки (21+)", "Tobacco (21+)"),
 )
 
 
@@ -84,7 +82,7 @@ GROUPS: tuple[Group, ...] = (
     Group("household", "Для дома", "Uy uchun", "Уй учун", "For home", ("cleaning", "home", "pet")),
     Group("fashion", "Одежда, обувь, сумки", "Kiyim, poyabzal, sumkalar", "Кийим, пойабзал, сумкалар",
           "Clothes, shoes, bags", ("clothing", "footwear", "bags", "accessories")),
-    Group("other", "Прочее", "Boshqalar", "Бошқалар", "Other", ("electronics", "stationery", "tobacco")),
+    Group("other", "Прочее", "Boshqalar", "Бошқалар", "Other", ("electronics", "stationery")),
 )
 OTHER_GROUP = "other"
 

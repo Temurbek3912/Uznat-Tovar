@@ -186,6 +186,11 @@ const byText = (host, text) => buttons(host).find((b) => b.textContent.includes(
     assert.ok(s.text().includes("Категория: Напитки"));
     const x = setup("ru"); x.render({ state: "not_in_catalog", guess: { name: "Снек", kind: "weapons" } });
     assert.ok(!x.text().includes("Категория") && !x.text().includes("kind."));
+    // у табака категории нет: строки «Категория» нет, а без названия видно, что это
+    const y = setup("ru"); y.render({ state: "not_in_catalog", guess: { name: "Winston", brand: "", kind: "tobacco" } });
+    assert.ok(!y.text().includes("Категория") && !y.text().includes("category."));
+    const z = setup("ru"); z.render({ state: "not_in_catalog", guess: { name: "", brand: "", kind: "tobacco" } });
+    assert.strictEqual(z.host.byClass("ticket__name")[0].textContent, "Табачные изделия");
   });
 
   await test("в ticket.js нет innerHTML/outerHTML/insertAdjacentHTML/eval", async () => {

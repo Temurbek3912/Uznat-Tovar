@@ -172,7 +172,7 @@ def main() -> None:
     ap.add_argument("--sku", default="", help="--video: артикул (по умолчанию — имя файла)")
     ap.add_argument("--name", default="", help="--video: название, например «Pepsi 0,5 л» (объём — обязательно в названии)")
     ap.add_argument("--brand", default="")
-    ap.add_argument("--category", default="", help="например Напитки; алкоголь — «Алкоголь (21+)», табак — «Табак (21+)»")
+    ap.add_argument("--category", default="", help="например Напитки")
     ap.add_argument("--barcode", default="", help="штрихкод товара (у каждого размера — свой)")
     ap.add_argument("--count", type=int, default=DEFAULT_COUNT, help="сколько фото выбрать (по умолчанию 15)")
     ap.add_argument("--out", required=True, help="папка каталога (на диске D)")

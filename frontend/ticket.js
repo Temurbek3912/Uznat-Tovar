@@ -133,7 +133,9 @@
         card.appendChild(node(doc, "p", "ticket__hint", t("ticket.outside_title")));
         if (guess.brand) card.appendChild(node(doc, "span", "ticket__brand", guess.brand));
         card.appendChild(node(doc, "h2", "ticket__name", guess.name));
-        if (kindText) card.appendChild(node(doc, "p", "ticket__hint", t("ticket.kind_label", { kind: t("category." + guess.kind) })));   // «Категория: Напитки» — как в каталоге
+        var catText = kindText ? t("category." + guess.kind) : "";
+        if (catText === "category." + guess.kind) catText = "";      // у вида нет категории (табак) — строки нет
+        if (catText) card.appendChild(node(doc, "p", "ticket__hint", t("ticket.kind_label", { kind: catText })));   // «Категория: Напитки» — как в каталоге
       } else {
         card.appendChild(node(doc, "p", "ticket__hint", t("ticket.kind_title")));
         card.appendChild(node(doc, "h2", "ticket__name", kindText));

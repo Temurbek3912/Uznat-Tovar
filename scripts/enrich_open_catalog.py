@@ -45,7 +45,8 @@ def fetch_details(code: str) -> dict:
 def category_for(p: dict, name: str) -> str:
     from app.services.product_kinds import kind_for_categories  # noqa: PLC0415
     kind = kind_for_categories(list(p.get("categories_tags") or []))
-    return RU_KINDS.get(kind or "", "") or opd.category_from_name(name)
+    category = RU_KINDS.get(kind or "", "") or opd.category_from_name(name)
+    return "" if category == opd.TOBACCO_CATEGORY else category         # такой категории нет (владелец, 2026-11-30)
 
 
 def plan_changes(product, code: str, p: dict, demo_prices: bool) -> dict:

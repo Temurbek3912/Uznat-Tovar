@@ -45,7 +45,29 @@ def test_rich_queries_and_alcohol_category():
     assert foc.is_alcohol_tags(["en:beverages", "en:alcoholic-beverages", "en:beers"])
     assert not foc.is_alcohol_tags(["en:beers", "en:non-alcoholic-beverages"])
     assert foc.category_of({"categories_tags": ["en:beers", "en:alcoholic-beverages"]}) == "Алкоголь (21+)"
-    assert foc.RU_KINDS["tobacco"] == "Табак (21+)"
+
+
+def test_tobacco_is_not_downloaded(tmp_path, monkeypatch):
+    """Категории «Табак (21+)» нет, но табак отсеивается: и по названию, и по виду на фото (папка с фото удаляется)."""
+    assert "tobacco" not in foc.RU_KINDS
+    monkeypatch.setattr(foc, "_photo_kind", lambda _p: "tobacco")
+    assert foc.category_of({"categories_tags": []}, tmp_path / "x.jpg") == foc.TOBACCO_CATEGORY
+    monkeypatch.setattr(foc, "download", lambda _url, path: bool(path.write_bytes(b"x")) or True)
+    monkeypatch.setattr(foc.time, "sleep", lambda _s: None)
+    p = {"code": "123", "product_name": "Red 20", "images": {"1": {}}, "_src": next(iter(foc.IMAGE_HOSTS))}
+    assert foc._download_product(tmp_path, p) == (None, 0) and not (tmp_path / "UZ-123").exists()
+    shop = {**p, "images": {"1": {}, "front_en": {"imgid": "1", "rev": "2"}}}
+    assert foc._download_shop(tmp_path, shop) == (None, 0) and not (tmp_path / "UZ-123").exists()
+    monkeypatch.setattr(foc, "_photo_kind", lambda _p: "")
+    cig = {**p, "product_name": "Сигареты Winston"}
+    assert foc._download_product(tmp_path, cig) == (None, 0) and not (tmp_path / "UZ-123").exists()
+    row, got = foc._download_product(tmp_path, {**p, "product_name": "Pepsi 1 л"})
+    assert got == 1 and row["name"] == "Pepsi 1 л"
+
+
+def test_enrich_does_not_bring_the_tobacco_category_back():
+    from scripts import enrich_open_catalog as enrich
+    assert enrich.category_for({}, "Сигареты Winston") == "" and enrich.category_for({}, "Pepsi 1 л") == "Напитки"
 
 
 def test_shop_photos_front_crop_first_without_ingredients_and_nutrition():

@@ -39,9 +39,12 @@ def _fake_cv2(version="4.10.0", cascade=True, data_dir=None, empty=False, boom=F
 # ------------------------------------------------------------------ файлы проекта
 
 def test_requirements_pin_opencv_below_5_and_do_not_install_ultralytics():
+    """Версия закреплена ровно (==4.x) — это строже прежней записи >=4.9,<5; 5.x не допускается ни в каком виде."""
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     line = next(l for l in text.splitlines() if l.startswith("opencv-python-headless"))
-    assert re.search(r">=4\.9\s*,\s*<5", line), line
+    spec = line.split("#", 1)[0].strip()
+    assert re.fullmatch(r"opencv-python-headless==4\.\d+(\.\d+)*", spec) or re.search(
+        r">=4\.9\s*,\s*<5", spec), line
     assert not parse_requirements(text) & {"ultralytics", "ultralytics-thop", "ultralytics-platform", "opencv-python"}
 
 

@@ -29,6 +29,21 @@ def test_both_postgres_drivers_are_declared():
     assert {"psycopg", "psycopg2-binary"} <= declared
 
 
+def test_every_requirement_is_pinned_to_an_exact_version():
+    """Версии закреплены ровно (==): обновление библиотеки не должно случиться само и сломать программу.
+
+    Если нужно обновить — поменять строку в requirements.txt осознанно и прогнать тесты."""
+    loose = []
+    for raw in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        name, _, spec = line.partition("==")
+        if not spec or any(c in spec for c in "<>!~,* "):
+            loose.append(line)
+    assert loose == [], loose
+
+
 def test_dockerfile_runs_the_runtime_dependency_check():
     assert "scripts.check_imports --runtime" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 

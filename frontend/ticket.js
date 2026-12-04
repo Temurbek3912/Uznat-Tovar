@@ -4,7 +4,8 @@
    Необязательные поля товара: category (категория), fields — [{label, value}], уже переведённые на язык интерфейса (у каждой категории свой набор),
    hide_price — магазин не показывает цену покупателю (блока цены нет). deps.browse — товар выбран из списка (shop-list.js): без отметки «Узнали» и ссылки «Это не тот товар».
    Ticket.render(document, hostElement, view, deps):
-     view = {state, product, candidates, guess, message}; state — idle | searching | matched | uncertain | not_in_catalog | unknown | empty_catalog | camera_error | error
+     view = {state, product, candidates, guess, message, hint}; state — idle | searching | matched | uncertain | not_in_catalog | unknown | empty_catalog | camera_error | error
+     hint === "front_side" — внизу карточки строка «снимите лицевую сторону» (кадр похож на состав или обратную сторону)
      deps = {t, onPick(candidate), onAdd(), onRetry(), onPhoto(), onWrong(), onMore(product), maxSpecs}
      Нет deps.onAdd (у человека нет права добавлять товары) — кнопка «Добавить в каталог» не рисуется, подсказка другая. */
 (function (root, factory) {
@@ -185,6 +186,11 @@
       card.appendChild(glyph);
       card.appendChild(node(doc, "h2", "ticket__title", t("identify.show_to_camera")));
       card.appendChild(node(doc, "p", "ticket__hint", t("ticket.idle_hint")));
+    }
+    // Снято не с лицевой стороны (состав, таблица калорий, обратная сторона, штрихкод крупно): просим переснять спереди.
+    // Сервер ставит hint="front_side" только когда не узнал или не уверен (app/api/routes_catalog.add_front_side_hint).
+    if (view.hint === "front_side" && (state === "uncertain" || state === "not_in_catalog" || state === "unknown")) {
+      card.appendChild(node(doc, "p", "ticket__hint ticket__hint--front", t("ticket.front_side")));
     }
     host.appendChild(card);
     return card;

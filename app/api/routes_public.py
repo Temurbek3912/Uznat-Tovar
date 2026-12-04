@@ -113,7 +113,17 @@ def public_card(product: Product | None, fields: tuple[str, ...] = shop_card.DEF
 
 
 def public_result(db: Session, result: dict) -> dict:
-    """Ответ распознавания -> то, что можно показать покупателю. Товары — только из базы, только публичные поля."""
+    """Ответ распознавания -> то, что можно показать покупателю. Товары — только из базы, только публичные поля.
+
+    Подсказка «снимите лицевую сторону» (hint) покупателю нужна: именно он снимает товар. Она переносится в ответ, если
+    товар так и не узнан уверенно (app/api/routes_catalog.add_front_side_hint)."""
+    out = _public_result(db, result)
+    if result.get("hint") == "front_side" and out.get("status") in ("uncertain", "unknown", "not_in_catalog"):
+        out["hint"] = "front_side"
+    return out
+
+
+def _public_result(db: Session, result: dict) -> dict:
     status = result.get("status")
     if result.get("demo_mode"):
         logger.warning("Публичный вход: модель распознавания не загружена (заглушка) — покупателю ответ «не узнали»")

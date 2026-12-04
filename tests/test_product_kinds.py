@@ -124,7 +124,7 @@ def test_scores_from_logits_takes_best_prompt_per_kind_and_none_wins_for_non_pro
 
 def test_label_texts_cover_every_kind_and_the_not_a_product_group():
     groups, texts = kc.label_texts("siglip")
-    assert set(groups) == {*pk.KIND_IDS, kc.NONE} and all(t.startswith("This is a photo of ") for t in texts)
+    assert set(groups) == {*pk.KIND_IDS, kc.NONE, kc.BACK} and all(t.startswith("This is a photo of ") for t in texts)
 
 
 def test_classify_applies_the_threshold(monkeypatch):
@@ -152,3 +152,62 @@ def test_every_kind_has_a_label_in_every_language(lang):
     keys = set(re.findall(r'"(kind\.[a-z_]+)":', text))
     assert keys == {f"kind.{k}" for k in pk.KIND_IDS}
     assert all(f'"ticket.{k}"' in text for k in ("kind_title", "kind_label", "kind_no_name"))
+
+
+# ------------------------------------------------------------------ «снимите лицевую сторону» (замер 2026-12-04)
+
+def test_back_side_prompts_do_not_change_which_kind_is_chosen():
+    """Описания «состав / обратная сторона» считаются отдельно: вид товара называется так же, как без них."""
+    groups = ["drink", "footwear", kc.NONE, kc.BACK]
+    without = kc.scores_from_logits(groups[:3], np.array([5.0, 4.0, 0.0]))
+    with_back = kc.scores_from_logits(groups, np.array([5.0, 4.0, 0.0, 4.5]))
+    assert with_back.kind == without.kind == "drink"
+    assert with_back.score == pytest.approx(without.score)
+    assert with_back.runner_up == without.runner_up == "footwear"
+    assert with_back.back_score > 0.2                       # а подсказка при этом видит обратную сторону
+
+
+def test_back_side_wins_means_no_kind_is_named():
+    groups = ["drink", kc.NONE, kc.BACK]
+    s = kc.scores_from_logits(groups, np.array([0.0, 0.0, 9.0]))
+    assert s.back_score > 0.9 and s.kind == "drink" and s.score < 0.9   # вид считается без BACK, но подсказка сработает
+
+
+def test_looks_like_back_side_uses_the_threshold_from_settings(monkeypatch):
+    class Fake:
+        repo = "x"
+
+        def classify_jpeg(self, jpeg):
+            return kc.KindScore("drink", 0.4, back_score=0.55)
+    monkeypatch.setattr(kc, "get_classifier", lambda s: Fake())
+    assert kc.looks_like_back_side(b"j", types.SimpleNamespace(naming_back_side_min_score=0.5)) is True
+    assert kc.looks_like_back_side(b"j", types.SimpleNamespace(naming_back_side_min_score=0.6)) is False
+    assert kc.looks_like_back_side(b"j", types.SimpleNamespace(naming_back_side_min_score=0)) is False   # 0 — выключено
+
+
+def test_looks_like_back_side_is_silent_when_the_model_is_off(monkeypatch):
+    monkeypatch.setattr(kc, "get_classifier", lambda s: None)
+    assert kc.looks_like_back_side(b"j", types.SimpleNamespace(naming_back_side_min_score=0.5)) is False
+
+
+@pytest.mark.parametrize("status", ["uncertain", "unknown", "not_in_catalog"])
+def test_hint_is_added_only_when_the_product_was_not_recognized(monkeypatch, status):
+    monkeypatch.setattr(kc, "looks_like_back_side", lambda jpeg, s: True)
+    assert routes_catalog.add_front_side_hint({"status": status}, b"j")["hint"] == "front_side"
+    assert "hint" not in routes_catalog.add_front_side_hint({"status": "matched"}, b"j")
+    assert "hint" not in routes_catalog.add_front_side_hint({"status": status}, None)
+
+
+def test_hint_reaches_the_shopper(monkeypatch):
+    out = public_result(None, {"status": "not_in_catalog", "hint": "front_side",
+                               "guess": {"name": "", "brand": "", "source": "kind_model", "kind": "drink"}})
+    assert out["hint"] == "front_side"
+    plain = public_result(None, {"status": "not_in_catalog",
+                                 "guess": {"name": "", "brand": "", "source": "kind_model", "kind": "drink"}})
+    assert "hint" not in plain
+
+
+def test_hint_text_exists_in_every_language():
+    for lang in ("ru", "en", "uz", "uz-cyrl"):
+        text = (ROOT / "frontend" / f"i18n.{lang}.js").read_text(encoding="utf-8")
+        assert '"ticket.front_side"' in text, lang

@@ -199,6 +199,11 @@ class Settings(BaseSettings):
     naming_kind_model: str = "google/siglip2-base-patch16-224"
     naming_kind_min_score: float = 0.6
     naming_kind_cache_dir: str = "data/models"
+    # Подсказка «снимите лицевую сторону»: та же малая модель сравнивает кадр с описаниями «состав», «таблица калорий»,
+    # «обратная сторона», «штрихкод крупно» (BACK_SIDE_PROMPTS). Доля уверенности не ниже порога — покупателю показывается
+    # подсказка. 0 или меньше — подсказка выключена. Замер 2026-12-04 (docs/benchmark/front_side_hint_2026-12-04.md):
+    # при 0,5 подсказка поймала 21 из 29 таких кадров и ни разу не сработала на 46 лицевых.
+    naming_back_side_min_score: float = 0.5
     # ИИ-помощник владельца (документ 16, этап A1 «только смотреть»): та же модель, что naming_vision_url, — второй модели нет.
     # Нет модели на этом компьютере (адрес пуст) — помощник выключен сам. ENV ASSISTANT_ENABLED=false — выключить вручную.
     assistant_enabled: bool = True
@@ -302,6 +307,9 @@ def get_settings() -> Settings:
         naming_size_question: bool = naming.get("size_question", Settings.model_fields["naming_size_question"].default)
         naming_kind_model: str = naming.get("kind_model", Settings.model_fields["naming_kind_model"].default) or ""
         naming_kind_min_score: float = naming.get("kind_min_score", Settings.model_fields["naming_kind_min_score"].default)
+        naming_back_side_min_score: float = naming.get(
+            "back_side_min_score", Settings.model_fields["naming_back_side_min_score"].default
+        )
 
     return _SettingsWithYamlDefaults(
         embedder=EmbedderConfig(**models["embedder"]) if "embedder" in models else None,

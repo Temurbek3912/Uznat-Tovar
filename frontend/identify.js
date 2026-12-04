@@ -50,21 +50,27 @@
       category: typeof p.category === "string" ? p.category : "", fields: Array.isArray(p.fields) ? p.fields : []
     };
   }
+  /** Добавить подсказку «снимите лицевую сторону», только если сервер её прислал. */
+  function withHint(view, hint) { if (hint) view.hint = hint; return view; }
+
   /** Ответ сервера -> то, что рисует Ticket (логическое состояние; тексты подставляются при рисовании). */
   function viewFor(result) {
     var status = result && result.status, product = result && result.product;
+    // «Снимите лицевую сторону»: сервер ставит это поле, когда не узнал и на кадре состав/обратная сторона/штрихкод крупно
+    var hint = result && result.hint === "front_side" ? "front_side" : "";
     if (status === "matched" && product) return { state: "matched", product: ticketProduct(product) };
     if (status === "uncertain" && product) {
       var list = [ticketProduct(product)];
       (result.candidates || []).forEach(function (c) { if (c && c.id !== product.id) list.push(ticketProduct(c)); });
-      return { state: "uncertain", product: list[0], candidates: list };
+      return withHint({ state: "uncertain", product: list[0], candidates: list }, hint);
     }
     if (status === "empty_catalog") return { state: "empty_catalog" };
     if (status === "not_in_catalog" && result.guess && (result.guess.name || result.guess.kind)) {
       // название товара вне базы или хотя бы его вид («Это напиток», документ 07, §10.7)
-      return { state: "not_in_catalog", guess: { name: String(result.guess.name || ""), brand: String(result.guess.brand || ""), kind: String(result.guess.kind || "") } };
+      return withHint({ state: "not_in_catalog",
+                        guess: { name: String(result.guess.name || ""), brand: String(result.guess.brand || ""), kind: String(result.guess.kind || "") } }, hint);
     }
-    return { state: "unknown" };
+    return withHint({ state: "unknown" }, hint);
   }
   /** Ключ текста про камеру. secure === false — страница открыта не по https и не как localhost: камеру браузер не даст. */
   function cameraErrorKey(err, secure) {

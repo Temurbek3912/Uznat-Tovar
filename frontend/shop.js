@@ -61,20 +61,26 @@
     return copy;
   }
 
+  /** Добавить подсказку «снимите лицевую сторону», только если сервер её прислал. */
+  function withHint(view, hint) { if (hint) view.hint = hint; return view; }
+
   /** Ответ сервера -> вид карточки ticket.js. */
   function toView(body) {
     var card = toProduct;
     var status = body && body.status;
+    // «Снимите лицевую сторону»: сервер ставит это поле, когда не узнал и на кадре состав/обратная сторона/штрихкод крупно
+    var hint = body && body.hint === "front_side" ? "front_side" : "";
     if (status === "matched" && body.product) return { state: "matched", product: card(body.product) };
     if (status === "uncertain" && body.product) {
       var list = (Array.isArray(body.candidates) && body.candidates.length ? body.candidates : [body.product]).map(card);
-      return { state: "uncertain", product: card(body.product), candidates: list };
+      return withHint({ state: "uncertain", product: card(body.product), candidates: list }, hint);
     }
     if (status === "not_in_catalog" && body.guess && (body.guess.name || body.guess.kind)) {
       // название товара вне базы или хотя бы его вид («Это напиток», документ 07, §10.7)
-      return { state: "not_in_catalog", guess: { name: String(body.guess.name || ""), brand: String(body.guess.brand || ""), kind: String(body.guess.kind || "") } };
+      return withHint({ state: "not_in_catalog",
+                        guess: { name: String(body.guess.name || ""), brand: String(body.guess.brand || ""), kind: String(body.guess.kind || "") } }, hint);
     }
-    return { state: "unknown" };
+    return withHint({ state: "unknown" }, hint);
   }
 
   /** Ошибка ответа -> ключ текста (с параметрами). Технических подробностей покупателю не показываем. */

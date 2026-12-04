@@ -32,6 +32,7 @@
     "ticket.pick": "Shulardan birimi?",
     "ticket.not_found": "Topilmadi",
     "ticket.not_found_title": "Bu mahsulot katalogda yoʻq",
+    "ticket.front_side": "Bu tarkib yoki qadoqning orqa tomoniga oʻxshaydi. Tovarni old tomonidan suratga oling — shunda dastur yaxshiroq taniydi.",
     "ticket.not_found_hint": "Uni qoʻshing: ikki tomondan suratga oling va nomini kiriting.",
     "ticket.retake": "Qayta suratga olish",
     "ticket.wrong": "Boshqa mahsulot",

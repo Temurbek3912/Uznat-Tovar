@@ -67,6 +67,20 @@ NOT_PRODUCT_PROMPTS: tuple[str, ...] = (
     "an empty shelf", "a dark photo", "a photo of a room", "random noise", "a plain colored surface",
 )
 
+# «Снято не с той стороны»: состав, таблица пищевой ценности, обратная сторона упаковки, штрихкод крупно.
+# Малая модель выбирает между видами, «не товар» и этими описаниями; ближе к ним — покупателю говорится «снимите
+# лицевую сторону» (app/pipeline/kind_classifier.BACK). Замер 2026-12-04 (docs/benchmark/front_side_hint_2026-12-04.md):
+# на 75 фото каталога, размеченных глазами, при пороге 0,5 подсказка срабатывала на 21 из 29 таких кадров и ни разу
+# на 46 лицевых.
+BACK_SIDE_PROMPTS: tuple[str, ...] = (
+    "the ingredients list on the back of a package",
+    "a nutrition facts table",
+    "the back of a food package with small print text",
+    "a close-up of a barcode",
+    "a label with text and a barcode",
+    "small printed text on packaging",
+)
+
 # для большой модели — что значит каждый код (в подсказке к JSON)
 VISION_HINTS: dict[str, str] = {
     "drink": "water, soda, juice, energy drinks, iced tea in bottles, beer, wine",

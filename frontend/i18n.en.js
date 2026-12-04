@@ -32,6 +32,7 @@
     "ticket.pick": "Is it one of these?",
     "ticket.not_found": "Not found",
     "ticket.not_found_title": "This product isn’t in the catalog",
+    "ticket.front_side": "This looks like the ingredients or the back of the pack. Take a photo of the front — it works much better.",
     "ticket.not_found_hint": "Add it: photograph it from two sides and enter a name.",
     "ticket.retake": "Retake",
     "ticket.wrong": "Wrong product",

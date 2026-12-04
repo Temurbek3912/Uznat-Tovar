@@ -22,11 +22,12 @@ from pathlib import Path
 
 import numpy as np
 
-from app.services.product_kinds import NOT_PRODUCT_PROMPTS, PROMPTS
+from app.services.product_kinds import BACK_SIDE_PROMPTS, NOT_PRODUCT_PROMPTS, PROMPTS
 
 logger = logging.getLogger(__name__)
 
 NONE = "_none"
+BACK = "_back"      # кадр снят не с лицевой стороны: состав, таблица калорий, обратная сторона, штрихкод крупно
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,8 @@ class KindScore:
     kind: str | None          # None — «не товар» (ближе всего описания «не товар»)
     score: float              # доля уверенности 0..1 (softmax по видам и «не товар»)
     runner_up: str | None = None
-    probs: dict[str, float] | None = None   # доля уверенности по каждому виду (и NONE) — для сочетания с другими подсказками
+    probs: dict[str, float] | None = None   # доля уверенности по каждому виду (и NONE/BACK) — для сочетания с другими подсказками
+    back_score: float = 0.0                 # доля уверенности «снято не с лицевой стороны» (BACK)
 
 
 def _family(repo: str) -> str:
@@ -54,6 +56,9 @@ def label_texts(family: str) -> tuple[list[str], list[str]]:
             texts.append(_template(family, p))
     for p in NOT_PRODUCT_PROMPTS:
         groups.append(NONE)
+        texts.append(_template(family, p))
+    for p in BACK_SIDE_PROMPTS:
+        groups.append(BACK)
         texts.append(_template(family, p))
     return groups, texts
 
@@ -77,22 +82,33 @@ def _as_tensor(out):
     return out
 
 
-def scores_from_logits(groups: list[str], logits: np.ndarray) -> KindScore:
-    """Логиты по каждому описанию -> лучший вид. По группе берётся лучшее описание; затем softmax по группам."""
-    best: dict[str, float] = {}
-    for g, v in zip(groups, logits.tolist(), strict=True):
-        if g not in best or v > best[g]:
-            best[g] = v
+def _softmax(best: dict[str, float]) -> dict[str, float]:
     names = list(best)
     vals = np.array([best[n] for n in names], dtype=np.float64)
     probs = np.exp(vals - vals.max())
     probs /= probs.sum()
-    order = np.argsort(-probs)
-    top = names[order[0]]
-    second = names[order[1]] if len(order) > 1 else None
-    return KindScore(kind=None if top == NONE else top, score=float(probs[order[0]]),
+    return {n: float(p) for n, p in zip(names, probs)}
+
+
+def scores_from_logits(groups: list[str], logits: np.ndarray) -> KindScore:
+    """Логиты по каждому описанию -> лучший вид. По группе берётся лучшее описание; затем softmax по группам.
+
+    Описания «снято не с лицевой стороны» (BACK) в выбор вида НЕ входят: иначе вид называется реже (замер 2026-12-04:
+    на 254 фото каталога названо 215 -> 205 при том же числе ошибок). Доля уверенности «не с лицевой стороны»
+    считается отдельным softmax — вместе с видами и «не товар», как и замерялось."""
+    best: dict[str, float] = {}
+    for g, v in zip(groups, logits.tolist(), strict=True):
+        if g not in best or v > best[g]:
+            best[g] = v
+    back_score = _softmax(best).get(BACK, 0.0) if BACK in best else 0.0
+    best.pop(BACK, None)
+    by_name = _softmax(best)
+    order = sorted(by_name, key=lambda n: -by_name[n])
+    top = order[0]
+    second = order[1] if len(order) > 1 else None
+    return KindScore(kind=None if top == NONE else top, score=by_name[top],
                      runner_up=None if second in (None, NONE) else second,
-                     probs={n: float(p) for n, p in zip(names, probs)})
+                     probs=by_name, back_score=back_score)
 
 
 class KindClassifier:
@@ -225,3 +241,24 @@ def classify(jpeg: bytes, settings, min_score: float | None = None) -> KindScore
     if result.kind is None or result.score < floor:
         return None
     return result
+
+
+def back_side_score(jpeg: bytes, settings) -> float | None:
+    """Насколько кадр похож на «снято не с лицевой стороны» (0..1) или None — модель выключена/не загрузилась/ошибка."""
+    model = get_classifier(settings)
+    if model is None:
+        return None
+    try:
+        return model.classify_jpeg(jpeg).back_score
+    except Exception as exc:  # noqa: BLE001 — подсказка необязательна, узнавание из-за неё падать не должно
+        logger.warning("Лицевая сторона: ошибка модели (%s)", type(exc).__name__)
+        return None
+
+
+def looks_like_back_side(jpeg: bytes, settings) -> bool:
+    """True — кадр снят не с лицевой стороны (порог naming_back_side_min_score; 0 или меньше — подсказка выключена)."""
+    floor = float(getattr(settings, "naming_back_side_min_score", 0.5))
+    if floor <= 0:
+        return False
+    score = back_side_score(jpeg, settings)
+    return score is not None and score >= floor

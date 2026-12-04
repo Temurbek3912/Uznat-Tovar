@@ -110,6 +110,8 @@ a.btn { text-decoration: none; text-align: center; }                      /* к�
 .ticket--unknown .ticket__actions, .ticket--empty_catalog .ticket__actions, .ticket--camera_error .ticket__actions, .ticket--error .ticket__actions { margin-top: auto; }
 .ticket__title { font-size: var(--fs-xl); line-height: var(--lh-tight); }
 .ticket__hint { color: var(--ink-muted); }
+/* «Снимите лицевую сторону»: подсказка покупателю, когда снят состав или обратная сторона упаковки */
+.ticket__hint--front { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--notice-soft); border-radius: var(--r-m); color: var(--ink); }
 .ticket__glyph { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--surface-2); }
 .ticket--idle { justify-content: center; }
 .ticket__cands { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }

@@ -844,9 +844,24 @@ def run_identify(db: Session, data: bytes, lang: str = "ru") -> dict:
     result["by"] = "look"
     result["barcode"] = {"code": codes[0], "known": False} if codes else None
     try:
-        return add_outside_name(result, jpeg, codes, lang)
+        return add_front_side_hint(add_outside_name(result, jpeg, codes, lang), jpeg)
     finally:
         del jpeg
+
+
+def add_front_side_hint(result: dict, jpeg: bytes | None) -> dict:
+    """Не узнали или не уверены, а на кадре состав / таблица калорий / обратная сторона / штрихкод крупно -> подсказка
+    покупателю «снимите лицевую сторону» (hint="front_side"). 43 % ошибок узнавания — именно такие кадры
+    (docs/benchmark/accuracy_causes_2026-11-23.md). Порог — naming_back_side_min_score, 0 выключает подсказку."""
+    if jpeg is None or result.get("status") not in ("uncertain", "unknown", "not_in_catalog"):
+        return result
+    try:
+        from app.pipeline.kind_classifier import looks_like_back_side     # noqa: PLC0415 — torch только при включённой модели
+        if looks_like_back_side(jpeg, get_settings()):
+            return {**result, "hint": "front_side"}
+    except Exception:  # noqa: BLE001 — подсказка необязательна: узнавание из-за неё падать не должно
+        logger.warning("Лицевая сторона: подсказку посчитать не удалось", exc_info=True)
+    return result
 
 
 def add_outside_name(result: dict, jpeg: bytes | None, codes: list[str], lang: str) -> dict:

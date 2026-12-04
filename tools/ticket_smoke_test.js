@@ -193,6 +193,25 @@ const byText = (host, text) => buttons(host).find((b) => b.textContent.includes(
     assert.strictEqual(z.host.byClass("ticket__name")[0].textContent, "Табачные изделия");
   });
 
+  await test("«снимите лицевую сторону»: строка есть при неудаче, нет при найденном товаре, есть на всех языках", async () => {
+    for (const state of ["uncertain", "not_in_catalog", "unknown"]) {
+      const view = { state: state, hint: "front_side", product: PRODUCT, candidates: [PRODUCT],
+                     guess: { name: "Снек", brand: "", kind: "snack" } };
+      const s = setup("ru"); s.render(view);
+      assert.ok(s.host.byClass("ticket__hint--front").length === 1, state);
+      assert.ok(s.text().includes("спереди"), state);
+    }
+    const ok = setup("ru"); ok.render({ state: "matched", product: PRODUCT, hint: "front_side" });
+    assert.strictEqual(ok.host.byClass("ticket__hint--front").length, 0, "узнали — не мешаем подсказкой");
+    const off = setup("ru"); off.render({ state: "unknown" });
+    assert.strictEqual(off.host.byClass("ticket__hint--front").length, 0, "без hint строки нет");
+    for (const lang of ["ru", "uz", "en"]) {
+      const s = setup(lang); s.render({ state: "unknown", hint: "front_side" });
+      const line = s.host.byClass("ticket__hint--front")[0].textContent;
+      assert.ok(line && !line.includes("ticket."), lang);
+    }
+  });
+
   await test("в ticket.js нет innerHTML/outerHTML/insertAdjacentHTML/eval", async () => {
     const src = fs.readFileSync(path.join(FRONT, "ticket.js"), "utf-8");
     for (const bad of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"]) assert.ok(!src.includes(bad), bad);

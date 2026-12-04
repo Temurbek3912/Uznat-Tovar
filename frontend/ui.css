@@ -163,6 +163,10 @@ a.btn { text-decoration: none; text-align: center; }                      /* к�
 .prow__meta { color: var(--ink-muted); font-size: var(--fs-s); }
 .prow__price { font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .prow__price--none { color: var(--ink-muted); font-weight: var(--fw-regular); }
+/* «мало фото»: сколько эталонов у товара и кнопка «Доснять» (камера телефона) */
+.prow__few { padding: 0 var(--sp-2); background: var(--notice-soft); border-radius: var(--r-s); color: var(--ink); font-size: var(--fs-xs); align-self: flex-start; }
+.prow__add { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); margin: 0 var(--sp-3) var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--ink); font-size: var(--fs-s); cursor: pointer; }
+.prow__add:hover { background: var(--surface); }
 
 /* ---------- настройки ---------- */
 .settings { display: flex; flex-direction: column; gap: var(--sp-5); max-width: 36rem; }

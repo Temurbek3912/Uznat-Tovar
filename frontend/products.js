@@ -1,4 +1,4 @@
-/* Экран «Товары» (products.html): добавить товар (название + фото), фото к существующему, правка названия/цены/штрих-кодов, список с поиском и фильтрами.
+/* Экран «Товары» (products.html): добавить товар (название + фото), фото к существующему, правка названия/цены/штрих-кодов, список с поиском и фильтрами (в том числе «мало фото» и кнопка «Доснять» в строке).
    Как у «Узнать товар» (identify.js): страница только подключает файлы и вызывает Products.start(window); вся логика здесь и проверяется на настоящей разметке
    (tools/products_smoke_test.js). Список рисует ProductList (поиск, фильтры, группы — на странице, над уже загруженными товарами; сервер отдаёт по 100 за запрос,
    страница догружает порциями). Фото на сервере отдаются только с заголовком авторизации, поэтому миниатюры грузятся через fetch и показываются как blob: (лениво, по мере
@@ -435,7 +435,13 @@
     }
     var list = ProductList.create(doc, $("productList"), {
       t: t, icons: Icons, getLang: function () { return I18N.getLang(); },
-      onOpen: function (p) { openEdit(p); }, photoUrl: function (p) { return thumbCache[p.id] || null; }, loadThumb: loadThumb
+      onOpen: function (p) { openEdit(p); }, photoUrl: function (p) { return thumbCache[p.id] || null; }, loadThumb: loadThumb,
+      // «Доснять» прямо из списка: открывается камера телефона, название и всё остальное вводить не нужно (POST …/{id}/photos)
+      onAddPhotos: function (p) {
+        setMsg("listNote", null);
+        addPhotosFor = { id: p.id, name: p.name || "" };
+        $("addPhotoInput").click();
+      }
     });
 
     // ----- правка

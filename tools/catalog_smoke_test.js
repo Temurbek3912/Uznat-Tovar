@@ -118,6 +118,22 @@ const names = (list) => list.map((p) => p.sku).join(",");
     assert.strictEqual(C.missingFromSearch(undefined), "");
   });
 
+  await test("«мало фото»: порог 3 (замер 2026-12-05), считается по эталонам, разбивка 0/1/2, фильтр из адреса ?missing=few_photos", async () => {
+    const ref = (sku, n, photos) => ({ sku, name: sku, category: "Мыши", photo_count: photos === undefined ? n : photos, reference_count: n, barcodes: [] });
+    const items = [ref("B0", 0), ref("B1", 1), ref("B2", 2), ref("B3", 3), ref("B9", 9, 12), P("N4", "Фото ещё не в базе", "B", "Мыши", 1000, 4), P("N1", "Одно фото, не в базе", "B", "Мыши", 1000, 1)];
+    assert.strictEqual(C.FEW_PHOTOS, 3);
+    assert.strictEqual(C.referenceCount(items[4]), 9);                 // эталонов 9, хотя фото 12 (витринные и выведенные не считаются)
+    assert.strictEqual(C.referenceCount(items[5]), 4);                 // фото ещё не перенесены в базу — считаем по числу фото
+    assert.strictEqual(C.referenceCount({}), 0);
+    assert.strictEqual(C.referenceCount({ reference_count: null, photo_count: "2" }), 2);
+    assert.strictEqual(names(C.filterProducts(items, { fewPhotos: true })), "B0,B1,B2,N1");
+    assert.deepStrictEqual(C.photoCounts(items), { none: 1, one: 2, two: 1, few: 4, enough: 3 });
+    assert.deepStrictEqual(C.photoCounts([]), { none: 0, one: 0, two: 0, few: 0, enough: 0 });
+    assert.strictEqual(C.emptyFilters().fewPhotos, false);
+    assert.strictEqual(C.activeCount({ fewPhotos: true }), 1);
+    assert.strictEqual(C.missingFromSearch("?missing=few_photos"), "fewPhotos");
+  });
+
   await test("значок «Фильтры (N)»: считает включённые фильтры, поиск не считает", async () => {
     assert.strictEqual(C.activeCount(C.emptyFilters()), 0);
     assert.strictEqual(C.activeCount({ q: "abc" }), 0);

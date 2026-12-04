@@ -1,6 +1,6 @@
 /* Список товаров: поиск, фильтры, группы, сортировка и счётчики у вариантов — чистые функции без DOM (проверяются без браузера).
    Работает над товарами, которые уже загружены со страницы /api/v1/catalog/products (ProductSummary: sku, name, brand, category, expected_price,
-   photo_count, barcodes). Для каталога в сотни–тысячи SKU этого достаточно и работает без сети; серверные фильтры — следующий шаг (см. docs/ROADMAP.md).
+   photo_count, reference_count, barcodes). Для каталога в сотни–тысячи SKU этого достаточно и работает без сети; серверные фильтры — следующий шаг (см. docs/ROADMAP.md).
    Поиск не различает регистр, «е/ё» и виды апострофа (oʻzbek = o'zbek = ozbek); все слова запроса должны найтись среди названия, бренда, категории,
    артикула и штрих-кодов. Счётчики у вариантов считаются «как если бы вы добавили этот вариант»: остальные фильтры учитываются, свой — нет. */
 (function (root, factory) {
@@ -50,7 +50,30 @@
   }
   function emptyFilters() {
     return { q: "", categories: [], brands: [], priceMin: null, priceMax: null, onlyWithPrice: false, onlyWithPhoto: false, onlyWithBarcode: false,
-             missingPrice: false, missingPhoto: false, missingBarcode: false };
+             missingPrice: false, missingPhoto: false, missingBarcode: false, fewPhotos: false };
+  }
+  /* Сколько фото у товара участвует в распознавании (активные эталоны). reference_count не пришёл (фото ещё не перенесены
+     воркером в базу) — считаем по всем фото товара, как и остальная страница. */
+  function referenceCount(p) {
+    var n = p && p.reference_count;
+    if (typeof n === "number" && isFinite(n)) return n;
+    return Number(p && p.photo_count) > 0 ? Number(p.photo_count) : 0;
+  }
+  /* «Мало фото» — меньше 3 эталонов. Порог замерен 2026-12-05 (docs/benchmark/photo_coverage_2026-12-05.md): второе фото
+     даёт +10,8 процентных пункта «узнан верно» (интервал [+6,2; +16,1]), третье +3,2 ([+0,0; +6,6]), четвёртое +1,5 —
+     уже в пределах разброса. Поэтому доснимать стоит до трёх. */
+  var FEW_PHOTOS = 3;
+  function hasFewPhotos(p) { return referenceCount(p) < FEW_PHOTOS; }
+  /** Сколько товаров в каждой группе по числу эталонных фото: {none, one, two, few, enough} (few = none + one + two). */
+  function photoCounts(items) {
+    var out = { none: 0, one: 0, two: 0, few: 0, enough: 0 };
+    (items || []).forEach(function (p) {
+      var n = referenceCount(p);
+      if (n >= FEW_PHOTOS) { out.enough++; return; }
+      out.few++;
+      out[n === 0 ? "none" : n === 1 ? "one" : "two"]++;
+    });
+    return out;
   }
   function num(v) { return v === null || v === undefined || v === "" || !isFinite(Number(v)) ? null : Number(v); }
   function hasPrice(p) { return num(p.expected_price) !== null; }
@@ -86,6 +109,7 @@
       if (f.missingPrice && price !== null) return false;     // «без цены / фото / штрих-кода» — что надо дозаполнить (ссылки из подсказок помощника)
       if (f.missingPhoto && Number(p.photo_count) > 0) return false;
       if (f.missingBarcode && (p.barcodes || []).length > 0) return false;
+      if (f.fewPhotos && !hasFewPhotos(p)) return false;      // «мало фото» — что стоит доснять с телефона
       return true;
     });
   }
@@ -153,11 +177,11 @@
     f = Object.assign(emptyFilters(), f || {});
     return (f.categories.length ? 1 : 0) + (f.brands.length ? 1 : 0) + ((num(f.priceMin) !== null || num(f.priceMax) !== null) ? 1 : 0)
       + (f.onlyWithPrice ? 1 : 0) + (f.onlyWithPhoto ? 1 : 0) + (f.onlyWithBarcode ? 1 : 0)
-      + (f.missingPrice ? 1 : 0) + (f.missingPhoto ? 1 : 0) + (f.missingBarcode ? 1 : 0);
+      + (f.missingPrice ? 1 : 0) + (f.missingPhoto ? 1 : 0) + (f.missingBarcode ? 1 : 0) + (f.fewPhotos ? 1 : 0);
   }
 
-  /** Фильтр «без …» из адреса страницы «Товары» (?missing=photo | price | barcode) -> имя поля фильтра или "" (остальное — мусор). */
-  var MISSING = { photo: "missingPhoto", price: "missingPrice", barcode: "missingBarcode" };
+  /** Фильтр «без …» из адреса страницы «Товары» (?missing=photo | price | barcode | few_photos) -> имя поля фильтра или "" (остальное — мусор). */
+  var MISSING = { photo: "missingPhoto", price: "missingPrice", barcode: "missingBarcode", few_photos: "fewPhotos" };
   function missingFromSearch(search) {
     var v;
     try { v = new URLSearchParams(search || "").get("missing"); } catch (e) { return ""; }
@@ -165,5 +189,6 @@
   }
 
   return { norm: norm, emptyFilters: emptyFilters, filterProducts: filterProducts, facets: facets, sortProducts: sortProducts, groupProducts: groupProducts, activeCount: activeCount, missingFromSearch: missingFromSearch,
+    referenceCount: referenceCount, hasFewPhotos: hasFewPhotos, photoCounts: photoCounts, FEW_PHOTOS: FEW_PHOTOS,
     CATEGORY_GROUPS: CATEGORY_GROUPS, GROUP_CODES: GROUP_CODES, groupOf: groupOf, isOwnCategory: isOwnCategory, categoryTree: categoryTree, ownCategories: ownCategories };
 });

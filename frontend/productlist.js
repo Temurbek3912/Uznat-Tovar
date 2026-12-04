@@ -1,7 +1,8 @@
-/* Экран «Товары»: список с поиском, фильтрами (группы с категориями внутри, бренд, цена, «с фото / ценой / штрих-кодом» и «без …»), группировкой и сортировкой.
+/* Экран «Товары»: список с поиском, фильтрами (группы с категориями внутри, бренд, цена, «с фото / ценой / штрих-кодом», «без …» и «мало фото»), группировкой и сортировкой.
    Логика — catalog.js; здесь только отрисовка. Всё из базы попадает на страницу через textContent. На телефоне панель фильтров открывается
    поверх списка («Фильтры (N)»), на ноутбуке стоит слева. Группы сворачиваются. Цена в полях вводится числом, применяется по Enter/уходу из поля.
-   ProductList.create(document, hostElement, {t, onOpen(product), photoUrl(product), loadThumb(product), getLang()}) -> {setItems, refresh, setState, state}.
+   ProductList.create(document, hostElement, {t, onOpen(product), onAddPhotos(product), photoUrl(product), loadThumb(product), getLang()}) -> {setItems, refresh, setState, state}.
+   У товара с малым числом эталонных фото в строке видно, сколько их, и стоит кнопка «Доснять» (onAddPhotos: открывает камеру телефона, ничего вводить не нужно).
    Флажок группы отбирает все её категории; отбор всегда хранится списком категорий (state.filters.categories). state.ownGroups — группы своих категорий владельца.
    photoUrl — готовый адрес картинки (если открывается без авторизации). loadThumb — когда фото отдаётся только с заголовком авторизации: функция вернёт обещание
    с адресом (blob:) или null; зовётся ЛЕНИВО — когда строка подъехала к экрану (IntersectionObserver; без него — сразу), только для товаров с photo_count > 0. */
@@ -168,6 +169,17 @@
       });
       panel.appendChild(only);
 
+      var photos = node(doc, "fieldset", "filters__group");       // «мало фото»: что стоит доснять с телефона (порог замерен, см. catalog.js)
+      photos.appendChild(node(doc, "legend", "filters__legend", t("filters.photos")));
+      var counts = Catalog.photoCounts(state.items);
+      photos.appendChild(checkbox(t("filters.few_photos", { n: Catalog.FEW_PHOTOS }), counts.few, f.fewPhotos, function (on) {
+        state.filters.fewPhotos = on;
+        if (on) state.filters.missingPhoto = false;               // «без фото» — часть «мало фото», вместе не нужны
+        refreshBody();
+      }, "few:photos"));
+      photos.appendChild(node(doc, "p", "filters__range", t("filters.photos_spread", { none: counts.none, one: counts.one, two: counts.two })));
+      panel.appendChild(photos);
+
       var missing = node(doc, "fieldset", "filters__group");     // «без …»: противоположен «только с …» — включить одно значит выключить другое
       missing.appendChild(node(doc, "legend", "filters__legend", t("filters.missing")));
       MISSING.forEach(function (o) {
@@ -236,6 +248,20 @@
       b.appendChild(amount);
       b.addEventListener("click", function () { if (deps.onOpen) deps.onOpen(p); });
       li.appendChild(b);
+      if (Catalog.hasFewPhotos(p)) {                            // мало фото: видно сразу, и рядом кнопка «Доснять» (камера телефона)
+        var n = Catalog.referenceCount(p);
+        text.appendChild(node(doc, "span", "prow__few", t(n ? "list.photos_few" : "list.photos_none", { n: n })));
+        if (deps.onAddPhotos) {
+          var add = node(doc, "button", "prow__add");
+          add.setAttribute("type", "button");
+          add.setAttribute("data-key", "addphotos:" + p.id);
+          add.setAttribute("aria-label", t("list.add_photos") + ": " + (p.name || ""));
+          var cam = icon("camera", 18); if (cam) add.appendChild(cam);
+          add.appendChild(node(doc, "span", "", t("list.add_photos")));
+          add.addEventListener("click", function () { deps.onAddPhotos(p); });
+          li.appendChild(add);
+        }
+      }
       return li;
     }
 
@@ -260,6 +286,7 @@
       MISSING.forEach(function (o) {
         if (f[o[0]]) active.push([t(o[1]), function () { state.filters[o[0]] = false; }]);
       });
+      if (f.fewPhotos) active.push([t("filters.few_photos", { n: Catalog.FEW_PHOTOS }), function () { state.filters.fewPhotos = false; }]);
       active.forEach(function (a) {
         var chip = node(doc, "button", "chip chip--filter");
         chip.setAttribute("type", "button");

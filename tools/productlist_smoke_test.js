@@ -106,9 +106,47 @@ function setup(lang, items, extra) {
 
   await test("счётчики у вариантов пересчитываются: после выбора бренда видно, сколько каких категорий останется", async () => {
     const s = setup();
-    assert.deepStrictEqual(s.counts(), { "Прочее": "5", "Клавиатуры": "2", "Мыши": "2", "Наушники": "1", "Без категории": "1", Nordic: "3", Delta: "2", Orbit: "1" });
+    assert.deepStrictEqual(s.counts(), { "Прочее": "5", "Клавиатуры": "2", "Мыши": "2", "Наушники": "1", "Без категории": "1", Nordic: "3", Delta: "2", Orbit: "1", "Мало фото (меньше 3)": "6" });
     s.check("Nordic");
-    assert.deepStrictEqual(s.counts(), { "Прочее": "3", "Мыши": "2", "Наушники": "1", Nordic: "3", Delta: "2", Orbit: "1" });
+    assert.deepStrictEqual(s.counts(), { "Прочее": "3", "Мыши": "2", "Наушники": "1", Nordic: "3", Delta: "2", Orbit: "1", "Мало фото (меньше 3)": "6" });   // «мало фото» считается по всему каталогу: это список дел, а не срез поиска
+  });
+
+  // ---- «мало фото» (этап 3, пункт 2 плана): порог 3 замерен — docs/benchmark/photo_coverage_2026-12-05.md
+  await test("«мало фото»: счётчик по всему каталогу и разбивка 0/1/2; отбор оставляет только такие товары, чип снимает отбор", async () => {
+    const few = [P("F1", "Один", "B", "Мыши", 1000, 1), P("F2", "Два", "B", "Мыши", 1000, 2), P("F3", "Три", "B", "Мыши", 1000, 3), P("F4", "Без фото", "B", "Мыши", 1000, 0)];
+    const s = setup("ru", few);
+    assert.strictEqual(s.counts()["Мало фото (меньше 3)"], "3");
+    assert.ok(s.host.byClass("filters__range").some((p) => p.textContent === "Из них без фото — 1, с одним — 1, с двумя — 1"));
+    s.check("Мало фото (меньше 3)");
+    assert.deepStrictEqual(s.rows(), ["Один", "Два", "Без фото"]);
+    assert.strictEqual(s.list.state.filters.fewPhotos, true);
+    const chip = s.host.byClass("chip--filter").find((c) => c.textContent.includes("Мало фото"));
+    assert.ok(chip);
+    chip.click();
+    assert.deepStrictEqual(s.rows(), ["Один", "Два", "Три", "Без фото"]);
+  });
+
+  await test("«мало фото»: в строке видно, сколько фото; кнопка «Доснять» есть только у таких товаров и отдаёт товар наружу", async () => {
+    const few = [P("F1", "Один", "B", "Мыши", 1000, 1), P("F3", "Три", "B", "Мыши", 1000, 3), P("F4", "Без фото", "B", "Мыши", 1000, 0)];
+    const added = [];
+    const s = setup("ru", few, { onAddPhotos: (p) => added.push(p.sku) });
+    assert.deepStrictEqual(s.host.byClass("prow__few").map((x) => x.textContent), ["1 фото — доснять", "Нет фото — доснять"]);
+    const adds = s.host.byClass("prow__add");
+    assert.strictEqual(adds.length, 2);
+    assert.strictEqual(adds[0].getAttribute("aria-label"), "Доснять: Один");
+    adds[1].click();
+    assert.deepStrictEqual(added, ["F4"]);
+    assert.strictEqual(setup("ru", few).host.byClass("prow__add").length, 0);        // без onAddPhotos кнопки нет (список без права дописывать фото)
+  });
+
+  await test("«мало фото»: считается по эталонам (reference_count), а не по всем фото; без reference_count — по числу фото", async () => {
+    const items = [Object.assign(P("R1", "Два эталона", "B", "Мыши", 1000, 5), { reference_count: 2 }),
+                   Object.assign(P("R2", "Три эталона", "B", "Мыши", 1000, 3), { reference_count: 3 }),
+                   P("R3", "Фото ещё не в базе", "B", "Мыши", 1000, 4)];
+    const s = setup("ru", items);
+    assert.strictEqual(s.counts()["Мало фото (меньше 3)"], "1");
+    s.check("Мало фото (меньше 3)");
+    assert.deepStrictEqual(s.rows(), ["Два эталона"]);
   });
 
   // ---- группы категорий (этап 2 плана)
@@ -150,7 +188,7 @@ function setup(lang, items, extra) {
   await test("группы: поиск меняет счётчики, но группа по-прежнему отбирает все свои категории", async () => {
     const s = setup("ru", SHOP);
     s.search("кола");
-    assert.deepStrictEqual(s.counts(), { "Напитки": "1", "Без бренда": "1" });
+    assert.deepStrictEqual(s.counts(), { "Напитки": "1", "Без бренда": "1", "Мало фото (меньше 3)": "7" });
     tick(s, "Напитки", true, true);
     s.search("");
     assert.deepStrictEqual(s.rows(), ["Кола", "Чай"]);

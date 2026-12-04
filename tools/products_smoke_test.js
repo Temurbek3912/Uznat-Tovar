@@ -389,6 +389,22 @@ const sorted = (a) => a.slice().sort();
     await withPage({ list, search: "?missing=<script>" }, async (s) => { assert.strictEqual(s.rows().length, 4); assert.strictEqual(s.$("productList").byClass("plist__badge").length, 0); });
   });
 
+  await test("«Доснять» в списке (этап 3, пункт 2 плана): у товара с малым числом эталонов открывается камера и фото уходят именно этому товару, ничего вводить не нужно", async () => {
+    const list = [P(1, { reference_count: 1 }), P(2, { reference_count: 4, photo_count: 4 })];
+    await withPage({ list }, async (s) => {
+      const few = s.$("productList").byClass("prow__add");
+      assert.strictEqual(few.length, 1, "кнопка только у товара, которому не хватает фото");
+      assert.ok(s.$("productList").byClass("prow__few")[0].textContent.includes("1 фото"));
+      let opened = 0; s.$("addPhotoInput").click = () => { opened++; };
+      few[0].click(); await sleep(15); await flush();
+      assert.strictEqual(opened, 1, "открылся выбор фото (на телефоне — камера)");
+      assert.ok(!s.shown("editCard"), "карточка правки не открывается: ничего вводить не нужно");
+      await s.choose("addPhotoInput", s.photos(2)); await sleep(30); await flush();
+      const sent = s.by("POST", /products\/p1\/photos$/);
+      assert.strictEqual(sent.length, 1); assert.strictEqual(sent[0].opts.body.all("files").length, 2);
+    });
+  });
+
   // ============================================================ фото к существующему, правка
   await test("«Добавить фото» в правке: открывает выбор файлов и отправляет их именно этому товару; не больше 8; ошибка показывается рядом со списком, а не теряется", async () => {
     await withPage({ list: MANY(3) }, async (s) => {

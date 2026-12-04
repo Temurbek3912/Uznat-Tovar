@@ -1,6 +1,7 @@
 """Размер товара из названия и ответ «уточните размер» (app/services/product_size.py, routes_catalog._check_size)."""
 from app.api import routes_catalog
 from app.services import product_namer as pn
+import base64
 import io
 import json
 import types
@@ -185,3 +186,30 @@ def test_other_fat_does_not_replace_the_found_product(monkeypatch):
     res = {"status": "matched", "by": "look", "score": 0.91, "product": first, "candidates": [first, other]}
     out = routes_catalog.add_outside_name(res, b"j", [], "ru")
     assert out["product"]["id"] == "s15" and out.get("size") is None and asked == []
+
+
+def test_small_frame_is_enlarged_for_the_size_question_only(monkeypatch):
+    """Замер 2026-12-04 (docs/benchmark/label_size_read_2026-12-04.md): на маленьком фото (файл 300–400 точек) надпись с
+    объёмом модели не видна, после увеличения до 896 px она читается в 1,4 раза чаще без новых ошибок. Кадр с камеры
+    (1280 px) и чтение названия не меняются."""
+    from PIL import Image
+    monkeypatch.setattr(pn, "_label_pause_until", 0.0)
+    sides = []
+
+    def post(url, payload, timeout):
+        data = payload["messages"][0]["content"][1]["image_url"]["url"].split(",", 1)[1]
+        with Image.open(io.BytesIO(base64.b64decode(data))) as im:
+            sides.append(max(im.size))
+        return {"choices": [{"message": {"content": json.dumps({"size": "0,5 л"})}}]}
+
+    assert pn.read_size(J, ["0,5 л", "1,5 л"], SETTINGS, http_post=post) == "0,5 л"
+    assert sides and set(sides) == {pn.VISION_MAX_SIDE}          # кадр 64 px ушёл увеличенным до 896
+
+    out = io.BytesIO()
+    Image.new("RGB", (1280, 960), "red").save(out, format="JPEG")
+    sides.clear()
+    assert pn.read_size(out.getvalue(), ["0,5 л", "1,5 л"], SETTINGS, http_post=post) == "0,5 л"
+    assert set(sides) == {pn.VISION_MAX_SIDE}                    # большой кадр по-прежнему уменьшается
+
+    with Image.open(io.BytesIO(pn._shrink_jpeg(J))) as im:       # чтение названия — без увеличения
+        assert max(im.size) == 64

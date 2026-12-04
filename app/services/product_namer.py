@@ -251,7 +251,8 @@ def _prompt(lang: str) -> str:
     )
 
 
-def _shrink_jpeg(jpeg: bytes, max_side: int = VISION_MAX_SIDE) -> bytes:
+def _shrink_jpeg(jpeg: bytes, max_side: int = VISION_MAX_SIDE, grow: bool = False) -> bytes:
+    """Кадр к размеру, который уходит модели. С `grow` маленький кадр ещё и увеличивается до `max_side` (см. _ask_size)."""
     try:
         from PIL import Image
     except ImportError:  # pragma: no cover
@@ -260,6 +261,9 @@ def _shrink_jpeg(jpeg: bytes, max_side: int = VISION_MAX_SIDE) -> bytes:
         im = im.convert("RGB")
         if max(im.size) > max_side:
             im.thumbnail((max_side, max_side))
+        elif grow and max(im.size) < max_side:
+            k = max_side / max(im.size)
+            im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
         out = io.BytesIO()
         im.save(out, format="JPEG", quality=88)
         return out.getvalue()
@@ -522,7 +526,10 @@ def _size_choice_prompt(options: list[str]) -> str:
 
 
 def _ask_size(jpeg: bytes, text: str, schema: dict, url: str, model: str, timeout: float, post: HttpPost) -> str:
-    image = base64.b64encode(_shrink_jpeg(jpeg)).decode("ascii")
+    # Маленький кадр (фото из файла, 300–400 точек) увеличивается до тех же 896 px: надпись с объёмом на нём всего несколько
+    # точек высотой, и модель её не видит. Замер 2026-12-04 (docs/benchmark/label_size_read_2026-12-04.md): прочитано верно
+    # 326 из 1315 вместо 238, неверных не прибавилось (было 5, стало 4), на этих кадрах +0,5 с. Кадр с камеры (1280 px) не меняется.
+    image = base64.b64encode(_shrink_jpeg(jpeg, grow=True)).decode("ascii")
     payload = {
         "model": model,
         "temperature": 0,

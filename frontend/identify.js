@@ -115,6 +115,7 @@
     var lastView = { state: "idle" }, lastResult = null;
     var linkTarget = null, barcodeInfo = null, linkedDone = null, errorState = null, loginState = null;
     var history = [];
+    var taught = {};                                   // подсказки, уже отправленные серверу: одно нажатие — одна запись
 
     // ----- вход и доступ к серверу (токен, адрес и запрос входа — в общем модуле Auth)
     var auth = Auth.create(win);
@@ -159,6 +160,19 @@
     function pick(candidate) {
       setTicket({ state: "matched", product: candidate });
       pushHistory({ status: "matched", product: candidate });
+      teach(candidate);
+    }
+    /* Продавец нажал верный товар среди кандидатов «похоже» — программа запоминает этот ракурс и в следующий раз узнаёт его
+       уверенно. На сервер уходит только номер подсказки: сам снимок нигде не сохраняется (решение владельца 05.12.2026).
+       Ответа человек не ждёт, ошибку ему не показываем: товар он уже узнал, а обучение — дело программы. */
+    function teach(candidate) {
+      var ref = lastResult && typeof lastResult.learn_ref === "string" ? lastResult.learn_ref : "";
+      if (!ref || !candidate || !candidate.id || taught[ref]) return Promise.resolve();
+      taught[ref] = true;
+      return request(apiBase() + "/api/v1/catalog/identify/confirm", {
+        method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+        body: JSON.stringify({ learn_ref: ref, product_id: candidate.id })
+      }).then(function () { return null; }, function () { return null; });
     }
     function wrong() {
       var all = lastResult && Array.isArray(lastResult.candidates) ? lastResult.candidates.filter(Boolean) : [];

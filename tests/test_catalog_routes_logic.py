@@ -368,6 +368,7 @@ def _build_env(env, tmp_path: Path):
 
     inject("app.worker", add_catalog_product_task=make_task("add_product"), add_catalog_photos_task=make_task("add_photos"),
            identify_product_task=make_task("identify", lambda: env.identify_answer), recover_index_task=make_task("recover_index"),
+           learn_from_seller_task=make_task("learn"),
            celery_app=types.SimpleNamespace(AsyncResult=lambda tid: types.SimpleNamespace(status="PENDING", ready=lambda: False, result=None)))
 
     # ProductIn: настоящая (если pydantic был) или из раннера; в крайнем случае — минимальная заглушка
@@ -988,5 +989,65 @@ def test_a_bad_photo_in_a_form_reports_its_number_and_a_translatable_reason(tmp_
         assert exc.params == {"n": 2, "reason": {"key": "server.photo_too_small", "params": {"width": 40, "height": 30}}}
         empty_name = error_of(env, upload, env, name="   ")
         assert empty_name.code == "field_required" and empty_name.params["field"]["key"] == "server.field_name"
+    finally:
+        restore()
+
+
+# ------------------------------------------------------------------ обучение от продавца (05.12.2026)
+
+def test_confirm_queues_the_sellers_choice_and_refuses_anything_else(tmp_path):
+    """Продавец нажал верный товар -> в очередь уходит номер подсказки и товар. Мусор в теле запроса до очереди не доходит."""
+    env, restore = with_env(tmp_path)
+    try:
+        body = asyncio.run(env.routes.confirm_identify({"learn_ref": "learn:abcdefghij", "product_id": "pid"}, _user=None))
+        assert body["accepted"] is True
+        (task, args), = env.queued
+        assert task == "learn" and args == ("learn:abcdefghij", "pid")
+        for bad in ({}, None, {"learn_ref": "learn:abcdefghij"}, {"product_id": "pid"},
+                    {"learn_ref": "frame:abcdefghij", "product_id": "pid"},    # номер КАДРА подсказкой не считается
+                    {"learn_ref": "learn:short", "product_id": "pid"}):
+            code, _detail = status_of(env, lambda b=bad: asyncio.run(env.routes.confirm_identify(b, _user=None)))
+            assert code == 422
+        assert len(env.queued) == 1                                            # ничего лишнего в очередь не ушло
+    finally:
+        restore()
+
+
+def test_confirm_reports_a_plain_error_when_the_queue_is_down(tmp_path):
+    env, restore = with_env(tmp_path)
+    try:
+        env.queue_down = True
+        code, detail = status_of(env, lambda: asyncio.run(
+            env.routes.confirm_identify({"learn_ref": "learn:abcdefghij", "product_id": "pid"}, _user=None)))
+        assert code == 503 and "docker compose ps" in detail
+    finally:
+        restore()
+
+
+def test_learn_hint_is_made_for_staff_only_and_never_leaks_the_fingerprint(tmp_path):
+    """Подсказка готовится только сотруднику (learn=True) и только на «похоже». Отпечаток в ответ не попадает никогда."""
+    env, restore = with_env(tmp_path)
+    try:
+        from app.services import seller_learning as sl
+        env.identify_answer = {"status": "uncertain", "product": {"id": "a", "name": "Кола 0,5 л"},
+                               "candidates": [{"id": "a", "name": "Кола 0,5 л"}, {"id": "b", "name": "Кола 1 л"}],
+                               "vector": [0.5, 0.5, 0.5, 0.5]}
+        staff = env.routes.run_identify(env.db, jpeg(1), learn=True)
+        assert "vector" not in staff and sl.is_learn_ref(staff["learn_ref"])
+        hint = sl.unpack(_frames(env).take(sl.learn_id_of(staff["learn_ref"])))
+        assert hint.candidates == ("a", "b") and len(hint.sha256) == 64        # запомнено ровно то, что человеку показали
+
+        env.identify_answer = dict(env.identify_answer)
+        customer = env.routes.run_identify(env.db, jpeg(2))                    # покупатель: подтверждать выбор он не может
+        assert "vector" not in customer and "learn_ref" not in customer
+
+        env.identify_answer = {"status": "matched", "product": {"id": "a", "name": "Кола"},
+                               "candidates": [{"id": "a", "name": "Кола"}], "vector": [0.5, 0.5, 0.5, 0.5]}
+        sure = env.routes.run_identify(env.db, jpeg(3), learn=True)
+        assert "learn_ref" not in sure and "vector" not in sure                # «узнан» подтверждать нечего
+
+        env.identify_answer = {"status": "unknown", "product": None, "candidates": []}
+        unknown = env.routes.run_identify(env.db, jpeg(4), learn=True)
+        assert "learn_ref" not in unknown
     finally:
         restore()

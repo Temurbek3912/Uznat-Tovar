@@ -22,9 +22,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import hashlib
 import logging
 import os
 from datetime import datetime, timezone
+
+import numpy as np
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
@@ -86,6 +89,7 @@ from app.worker import (
     add_catalog_product_task,
     celery_app,
     identify_product_task,
+    learn_from_seller_task,
     recover_index_task,
 )
 
@@ -785,7 +789,7 @@ def _request_index_check() -> None:
         logger.warning("Проверка индекса после возврата фото в эталоны не поставлена в очередь — пройдёт по расписанию")
 
 
-def run_identify(db: Session, data: bytes, lang: str = "ru") -> dict:
+def run_identify(db: Session, data: bytes, lang: str = "ru", *, learn: bool = False) -> dict:
     """Общий путь «Узнать товар» для сотрудника и покупателя (D-10а: кадр не пишется на диск).
 
     Сначала штрих-код на кадре: известный код даёт ответ сразу (by="barcode", без модели и воркера). Иначе — распознавание по виду
@@ -844,9 +848,39 @@ def run_identify(db: Session, data: bytes, lang: str = "ru") -> dict:
     result["by"] = "look"
     result["barcode"] = {"code": codes[0], "known": False} if codes else None
     try:
-        return add_front_side_hint(add_outside_name(result, jpeg, codes, lang), jpeg)
+        return add_learn_hint(add_front_side_hint(add_outside_name(result, jpeg, codes, lang), jpeg), jpeg, learn=learn)
     finally:
         del jpeg
+
+
+def add_learn_hint(result: dict, jpeg: bytes | None, *, learn: bool) -> dict:
+    """Ответ «похоже» сотруднику -> подсказка для обучения от продавца (learn_ref); отпечаток убирается из ответа всегда.
+
+    Подсказка собирается ЗДЕСЬ, а не в воркере: окончательный список кандидатов (вместе с вариантами размера, которые
+    добавляет add_outside_name) складывается только на этом шаге, а привязать отпечаток можно лишь к тому товару, который
+    программа человеку показала. Запоминается только отпечаток — снимок не сохраняется нигде (решение владельца
+    05.12.2026, app/services/seller_learning.py). Покупателю подсказка не нужна и не выдаётся: подтвердить выбор может
+    только продавец (право CATALOG_WRITE)."""
+    vector = result.pop("vector", None)                  # наружу отпечаток не уходит ни сотруднику, ни покупателю
+    if not learn or vector is None or jpeg is None:
+        return result
+    from app.core.frame_store import get_frame_store      # noqa: PLC0415
+    from app.services import seller_learning              # noqa: PLC0415
+
+    shown = [c.get("id") for c in (result.get("candidates") or []) if c and c.get("id")]
+    product = result.get("product") if isinstance(result.get("product"), dict) else None
+    if product and product.get("id") and product["id"] not in shown:
+        shown.insert(0, product["id"])
+    if not seller_learning.hint_for(result, shown):
+        return result
+    try:
+        hint = seller_learning.Hint(vector=np.asarray(vector, dtype="float32"),
+                                    sha256=hashlib.sha256(jpeg).hexdigest(), candidates=tuple(shown))
+        hint_id = get_frame_store().put(seller_learning.pack(hint))
+    except Exception:  # noqa: BLE001 — обучение необязательно: узнавание товара от этого страдать не должно
+        logger.warning("Подсказку продавца сохранить не удалось — этот кадр программа не выучит", exc_info=True)
+        return result
+    return {**result, "learn_ref": seller_learning.learn_ref(hint_id)}
 
 
 def add_front_side_hint(result: dict, jpeg: bytes | None) -> dict:
@@ -988,6 +1022,25 @@ def _check_label(result: dict, jpeg: bytes | None, lang: str) -> dict:
     return {**result, "status": "not_in_catalog", "guess": guess.as_dict(), "product": None, "candidates": []}
 
 
+@router.post("/identify/confirm", status_code=202)
+async def confirm_identify(
+    payload: dict,
+    _user: CurrentUser = Depends(require_permission(Permission.CATALOG_WRITE)),
+) -> dict:
+    """Продавец выбрал верный товар среди кандидатов ответа «похоже» — программа запоминает этот ракурс.
+
+    Запоминается ТОЛЬКО отпечаток кадра (строка чисел), снимок не сохраняется нигде: решение владельца 05.12.2026,
+    см. app/services/seller_learning.py. Тело запроса: {"learn_ref": "<номер подсказки из ответа /identify>",
+    "product_id": "<товар, который нажал продавец>"}. Ответ 202: подсказка принята в работу — продавцу ждать нечего.
+    Подсказка живёт 2 минуты и годится один раз; просроченная или чужая просто не учитывается."""
+    from app.services.seller_learning import is_learn_ref      # noqa: PLC0415 — воркер подтягивается при первом запросе
+    ref = str((payload or {}).get("learn_ref") or "")
+    product_id = str((payload or {}).get("product_id") or "")
+    if not is_learn_ref(ref) or not product_id:
+        raise ApiError(422, "learn_bad_request", "Не указано, что именно подтвердил продавец.")
+    return {"task_id": _enqueue(lambda: learn_from_seller_task.delay(ref, product_id)), "accepted": True}
+
+
 @router.post("/identify")
 async def identify_product(
     request: Request,
@@ -1001,4 +1054,5 @@ async def identify_product(
     data = await read_frame(request, IDENTIFY_MAX_MB * 1024 * 1024)
     from app.services.product_namer import normalize_lang     # noqa: PLC0415
     with model_gate.identify_turn():                          # пока идёт распознавание, ИИ-помощник модель не трогает
-        return await run_in_threadpool(run_identify, db, data, normalize_lang(lang))
+        # learn=True: сотруднику готовится подсказка для обучения от продавца (см. add_learn_hint). Покупателю — нет.
+        return await run_in_threadpool(run_identify, db, data, normalize_lang(lang), learn=True)

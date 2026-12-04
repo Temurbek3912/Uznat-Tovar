@@ -488,6 +488,67 @@ def add_catalog_photos_task(self, product_id: str, refs: list[str]) -> str:
 RECOVER_BATCH = 200          # фото за один запуск восстановления; дальше задача ставит себя снова, пока есть продвижение
 
 
+@celery_app.task(name="shelf_audit.learn_from_seller", bind=True)
+def learn_from_seller_task(self, ref: str, product_id: str) -> dict:
+    """Продавец выбрал верный товар среди кандидатов -> отпечаток того кадра добавляется этому товару в поиск по виду.
+
+    Снимка нет и не было на диске: запись о фото пишется со storage_path=None, вектор — в кэш (база — источник истины,
+    пересборка индекса из кэша выученное сохраняет). Отпечаток забирается «прочитать и удалить»: повтор нажатия ничего
+    не добавит. Повторов задачи нет: подсказка живёт 2 минуты, а человек уже ушёл со страницы."""
+    try:
+        _require_ml("embedder", "matcher")
+    except MLNotReadyError as exc:
+        raise _ml_unavailable(exc) from exc
+
+    from app.core.frame_store import FrameStoreError, get_frame_store
+    from app.pipeline.embedder import model_signature
+    from app.services import seller_learning
+    from app.services.product_images import PhotoInfo, PhotoRegistry
+
+    hint_id = seller_learning.learn_id_of(ref)
+    try:
+        data = get_frame_store().take(hint_id)
+    except FrameStoreError as exc:
+        raise seller_learning.LearnError("Подсказка недоступна — попробуйте ещё раз.", code="learn_unavailable") from exc
+    hint = seller_learning.unpack(data)
+    seller_learning.check_choice(hint, product_id)
+
+    _refresh_index()
+    size_before = index_size(_matcher.index)
+    db = SessionLocal()
+    try:
+        product = db.get(Product, product_id)
+        if product is None or product.status == PRODUCT_ARCHIVED:
+            raise seller_learning.LearnError("Товар не найден — возможно, его убрали из каталога.", code="product_not_found")
+        if hint.vector.shape != (_index_dim(),):
+            raise seller_learning.LearnError("Отпечаток не подходит к поиску — похоже, модель сменилась.",
+                                             code="learn_dim_mismatch")
+        source = seller_learning.source_ref(hint.sha256)
+        index_path = _index_path()
+        if not _not_indexed(index_path, product.id)([source]):
+            # этот кадр уже выучен (повтор нажатия, два продавца разом): индекс удалять векторы не умеет, поэтому второй
+            # такой же вектор не добавляется никогда
+            logger.info("Подсказка по товару %s уже выучена — повторно не добавляется", product.sku)
+            return {"product_id": product.id, "learned": False}
+        # база — до индекса: индекс восстановим из кэша, а выученное без записи в базе пересборка потеряла бы
+        PhotoRegistry(db).remember(product.id, [PhotoInfo(sha256=hint.sha256, source_ref=source, storage_path=None)],
+                                   hint.vector[None, :], model_signature(_embedder))
+        _matcher.index.add(product.id, hint.vector[None, :], [source])
+        if index_path:
+            _matcher.index.save(index_path)
+        logger.info("Выучен ракурс товара %s с подсказки продавца (снимок не сохранялся)", product.sku)
+        return {"product_id": product.id, "learned": True}
+    except seller_learning.LearnError as exc:
+        _resync_index_after_failure(size_before, exc)
+        raise
+    except Exception as exc:
+        _resync_index_after_failure(size_before, exc)
+        logger.exception("Не удалось выучить подсказку продавца по товару %s", product_id)
+        raise
+    finally:
+        db.close()
+
+
 @celery_app.task(name="shelf_audit.recover_index", bind=True)
 def recover_index_task(self) -> dict:
     """Автоматическое восстановление индекса (ставится при каждом старте воркера и затем по расписанию — раз в
@@ -685,8 +746,13 @@ def identify_product_task(self, ref: str) -> dict:
 
         _refresh_index()
         _refresh_exclusions(db)
-        result = identify(image, _embedder, _matcher, lookup)
+        result = identify(image, _embedder, _matcher, lookup, with_vector=True)
+        vector = result.pop("vector", None)
         result["demo_mode"] = _runtime is not None and _runtime.component("embedder").status == ml_runtime.DEGRADED
+        if vector is not None and not result["demo_mode"] and result.get("status") in ("matched", "uncertain"):
+            # отпечаток кадра — маршруту: подсказку продавцу собирает он, потому что окончательный список кандидатов
+            # (вместе с вариантами размера) складывается уже там. Дальше маршрута отпечаток не уходит.
+            result["vector"] = [float(x) for x in np.asarray(vector).ravel()]
         return result
     finally:
         db.close()

@@ -85,6 +85,7 @@ def env(tmp_path, monkeypatch, database):
     fake_worker.add_catalog_photos_task = task("photos")
     fake_worker.identify_product_task = task("identify")
     fake_worker.recover_index_task = task("recover_index")
+    fake_worker.learn_from_seller_task = task("learn")
     fake_worker.celery_app = types.SimpleNamespace(AsyncResult=lambda tid: None)
     monkeypatch.setitem(sys.modules, "app.worker", fake_worker)
     sys.modules.pop("app.api.routes_catalog", None)

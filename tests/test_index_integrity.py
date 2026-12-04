@@ -696,7 +696,7 @@ def test_add_tasks_refresh_before_and_resync_in_every_failure_branch(task):
 
 def test_identify_refreshes_the_index_before_searching():
     src = _task_source("identify_product_task")
-    assert src.index("_refresh_index()") < src.index("identify(image, _embedder, _matcher, lookup)")
+    assert src.index("_refresh_index()") < src.index("identify(image, _embedder, _matcher, lookup,")
 
 
 def test_photos_task_adds_only_photos_not_yet_in_the_index():

@@ -32,9 +32,11 @@ def _celery_task_names() -> set[str]:
 
 def test_known_tasks_are_registered_celery_tasks():
     tasks = _celery_task_names()
-    # Ровно эти задачи: каталог, распознавание и (с 2026-11-07, этап 4) восстановление индекса при запуске воркера. Задач аудита
-    # (снимки полок, переиндексация по ревью) больше нет, и случайно вернуться они не должны — поэтому проверяется равенство.
-    assert tasks == {"add_catalog_product_task", "add_catalog_photos_task", "identify_product_task", "recover_index_task"}
+    # Ровно эти задачи: каталог, распознавание, (с 2026-11-07, этап 4) восстановление индекса при запуске воркера и (с
+    # 05.12.2026) обучение от продавца. Задач аудита (снимки полок, переиндексация по ревью) больше нет, и случайно
+    # вернуться они не должны — поэтому проверяется равенство.
+    assert tasks == {"add_catalog_product_task", "add_catalog_photos_task", "identify_product_task", "recover_index_task",
+                     "learn_from_seller_task"}
 
 
 def test_every_bind_true_task_function_is_actually_decorated():

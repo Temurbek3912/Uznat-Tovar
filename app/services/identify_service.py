@@ -73,22 +73,29 @@ def _index_total(matcher) -> int:
     return len(ids) if ids is not None else 0
 
 
-def identify(image: np.ndarray, embedder, matcher, lookup: Lookup) -> dict:
-    """Один кадр -> {"status", "product", "score", "candidates"} (см. docstring модуля). Товар в ответе — только из базы."""
+def identify(image: np.ndarray, embedder, matcher, lookup: Lookup, *, with_vector: bool = False) -> dict:
+    """Один кадр -> {"status", "product", "score", "candidates"} (см. docstring модуля). Товар в ответе — только из базы.
+
+    with_vector=True добавляет в ответ ключ "vector" — отпечаток кадра (numpy), уже посчитанный здесь. Нужен обучению от
+    продавца (app/services/seller_learning.py), чтобы не считать тот же отпечаток моделью второй раз. Воркер убирает этот
+    ключ из ответа: наружу, в браузер, отпечаток не уходит."""
     vector = embedder.embed([image])[0]
+
+    def out(result: dict) -> dict:
+        return {**result, "vector": vector} if with_vector else result
     ranked, infos, empty = _ranked_existing(vector, matcher, lookup)
     if empty:
-        return {"status": "empty_catalog", "product": None, "score": 0.0, "candidates": []}
+        return out({"status": "empty_catalog", "product": None, "score": 0.0, "candidates": []})
     if not ranked:
-        return {"status": "unknown", "product": None, "score": 0.0, "candidates": []}
+        return out({"status": "unknown", "product": None, "score": 0.0, "candidates": []})
     decision = decide_match(ranked, matcher.match_threshold, matcher.unknown_threshold, matcher.margin_threshold,
                             getattr(matcher, "twin_threshold", 0.0), getattr(matcher, "twin_similarity", None))
     candidates = [_as_product(infos[product_id], score) for product_id, score in ranked[:CANDIDATES_SHOWN]]
     if decision.status == DetectionStatus.UNKNOWN:
-        return {"status": "unknown", "product": None, "score": round(float(decision.score), 3), "candidates": candidates}
+        return out({"status": "unknown", "product": None, "score": round(float(decision.score), 3), "candidates": candidates})
     status = "matched" if decision.status == DetectionStatus.MATCHED else "uncertain"
-    return {"status": status, "product": _as_product(infos[decision.product_id], decision.score),
-            "score": round(float(decision.score), 3), "candidates": candidates}
+    return out({"status": status, "product": _as_product(infos[decision.product_id], decision.score),
+                "score": round(float(decision.score), 3), "candidates": candidates})
 
 
 def add_reference_vectors(embedder, index, product_id: str, images: list[np.ndarray], index_path: str | None) -> int:

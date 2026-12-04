@@ -1,5 +1,6 @@
-"""«Почему программа не узнаёт товары?» на 4 языках: отвечает программа по сканам покупателей (assistant.unrecognized_days,
-assistant_tools.scans_answer), а вопросы о другом по-прежнему идут модели (замер 2026-11-30)."""
+"""«Почему программа не узнаёт товары?» и «Какие товары плохо узнаются?» на 4 языках: отвечает программа по сканам
+покупателей (assistant.unrecognized_days, assistant_tools.scans_answer), а вопросы о другом по-прежнему идут модели
+(замеры 2026-11-30 и 2026-12-04: вторую формулировку модель отвечала по-русски на узбекские вопросы)."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -17,15 +18,18 @@ from tests.test_assistant import OWNER, SETTINGS, FakeModel, _ask, _session_fact
 QUESTIONS = {
     "ru": ("Почему программа не узнаёт товары?", "почему товары не распознаются", "Почему некоторые товары не узнаются?",
            "Почему приложение не может распознать товары?", "Почему товары распознаются плохо?",
-           "Почему камера не узнаёт товары", "Почему программа не узнаёт товар?", "Почему товары не узнаются покупателям?"),
+           "Почему камера не узнаёт товары", "Почему программа не узнаёт товар?", "Почему товары не узнаются покупателям?",
+           "Какие товары плохо узнаются?", "какие товары плохо распознаются"),
     "uz": ("Nega dastur tovarlarni tanimayapti?", "Nega tovarlar tanilmayapti?", "Nimaga tovarlar yomon taniladi?",
            "Nima uchun dastur mahsulotlarni tanimaydi?", "Nega dastur baʼzi mahsulotlarni taniy olmayapti?",
-           "Nega dastur mahsulotlarni yaxshi tanimayapti?"),
+           "Nega dastur mahsulotlarni yaxshi tanimayapti?", "Qaysi tovarlar yomon taniladi?",
+           "Qaysi mahsulotlar tanilmaydi?"),
     "uz-Cyrl": ("Нега дастур товарларни танимаяпти?", "Нима учун маҳсулотлар танилмаяпти?", "Нега товарлар ёмон танилади?",
-                "Нега дастур маҳсулотларни таний олмаяпти", "Нимага дастур товарни танимаяпти?"),
+                "Нега дастур маҳсулотларни таний олмаяпти", "Нимага дастур товарни танимаяпти?", "Қайси товарлар ёмон танилади?", "Қайси маҳсулотлар танилмаяпти?"),
     "en": ("Why doesn't the program recognize products?", "Why doesn’t the app recognise items",
            "Why are products not being recognized?", "Why can't the app recognize some products?",
-           "Why are products recognized so poorly?"),
+           "Why are products recognized so poorly?", "Which products are poorly recognized?",
+           "What products are not recognized?"),
 }
 # Назван товар, бренд, категория или «этот»; другой вопрос; просьба изменить; не узнаёт не программа, а люди.
 OTHER = (
@@ -34,17 +38,20 @@ OTHER = (
     "Почему программа не узнаёт товары без фото?", "Почему программа узнаёт не те товары?",
     "Почему программа не узнаёт товар 4780001?", "Почему программа не узнаёт товары 12?",
     "Почему программа хорошо узнаёт товары?", "Почему у товаров нет фото?", "Почему покупатели не узнают товары?",
-    "Какие товары плохо узнаются?", "что плохо распознаётся за неделю", "Программа не узнаёт товары", "Что ищут покупатели?",
+    "что плохо распознаётся за неделю", "Программа не узнаёт товары", "Что ищут покупатели?",
+    "Какие товары плохо узнаются без фото?", "Какие напитки плохо узнаются?", "Какие товары узнаются хорошо?",
     "Какие товары без фото?", "Почему программа не узнаёт товары? Убери их в архив", "Почему программа не узнаёт новые товары?",
     "Nega olma mahsulotlarini tanimayapti?", "Nega kungaboqar mahsulotlari tanilmayapti?", "Нега олма товарлари танилмаяпти?",
     "Nega dastur Pepsini tanimayapti?", "Nega dastur ichimliklarni tanimayapti?", "Nega dastur bu tovarni tanimayapti?",
-    "Nega tovarlar yaxshi taniladi?", "Qaysi tovarlar yomon taniladi?", "Nega xaridorlar tovarlarni tanimaydi?",
+    "Nega tovarlar yaxshi taniladi?", "Qaysi tovarlar yaxshi taniladi?", "Nega xaridorlar tovarlarni tanimaydi?",
+    "Qaysi tovarlar yomon taniladi, hammasini oʻchiring", "Qaysi ichimliklar yomon taniladi?",
     "Xaridorlar nima qidiradi?", "Rasmsiz tovarlar qaysilar?", "Nega tovarlar tanilmayapti, hammasini oʻchiring",
-    "Нега дастур Пепсини танимаяпти?", "Нега дастур бу товарни танимаяпти?", "Қайси товарлар ёмон танилади?",
+    "Нега дастур Пепсини танимаяпти?", "Нега дастур бу товарни танимаяпти?", "Қайси товарлар яхши танилади?",
     "Нега товарларнинг нархи йўқ?", "Нега дастур товарларни танимаяпти, ҳаммасини ўчиринг",
     "Why doesn't the program recognize Pepsi?", "Why doesn't the program recognize this product?",
     "Why doesn't the program recognize drinks?", "Why does the program recognize products well?",
-    "Why don't customers recognize our products?", "Which products are poorly recognized?", "What do customers search for?",
+    "Why don't customers recognize our products?", "What do customers search for?",
+    "Which products without photos are poorly recognized?", "Which drinks are poorly recognized?",
     "Why doesn't the program recognize products? Delete them",
 )
 TITLES = {      # первая строка (за 30 дней 5 сканов), «узнаются плохо», «в каталоге нет», совет, «без названия»

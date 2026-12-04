@@ -220,14 +220,15 @@ def test_after_scan_problems_the_model_may_only_answer(Session):
     """Итог «почему не узнал» полный: живая модель после него перепроверяла данные другими инструментами и уходила от вопроса."""
     model = FakeModel({"tool": "scan_problems", "args": {"days": 30}},
                       {"tool": "", "text": "Сканов пока нет."})
-    reply = _ask(Session, model, "Какие товары плохо узнаются?")
+    # Формулировки, которые программа отвечает сама, здесь не годятся — модель до них не дойдёт (assistant.unrecognized_days).
+    reply = _ask(Session, model, "что плохо распознаётся за неделю")
     assert reply.text == "Сканов пока нет." and reply.tools == [{"name": "scan_problems", "ok": True}]
     second = model.calls[1][1]["response_format"]["json_schema"]["schema"]
     assert "anyOf" not in second and second["properties"]["tool"]["enum"] == [""]
     assert "scan_problems(days=" in model.calls[0][1]["messages"][0]["content"]
     assert "Ответ — на" not in model.calls[1][1]["messages"][-1]["content"]          # по-русски напоминать не нужно
     uz = FakeModel({"tool": "scan_problems", "args": {}}, {"tool": "", "text": "Skanlar yoʻq."})
-    _ask(Session, uz, "Qaysi tovarlar yomon taniladi?", lang="uz")
+    _ask(Session, uz, "Skanlarda nima yomon taniladi?", lang="uz")
     assert uz.calls[1][1]["messages"][-1]["content"].endswith("Ответ — на узбекском (латиница, апостроф ʻ) языке.")
 
 

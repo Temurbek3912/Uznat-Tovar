@@ -821,7 +821,10 @@ def _period_said(text: str) -> int:
 # Вопрос разбирается по словам (category_words.latin): «почему», «не узнаёт», «товары» — и НИ ОДНОГО незнакомого слова.
 # «Почему не узнаёт Pepsi?», «почему покупатели не узнают…», «…напитки?», «…эти товары?», «…товары без фото?» — лишнее
 # слово, вопрос о другом: отвечает модель. Основы слов узкие: «olma» — ещё и «яблоко», «kun…» — начало «kungaboqar».
+# «Какие товары плохо узнаются?» — тот же вопрос другими словами, его тоже отвечает программа (замер 2026-12-04: модель
+# отвечала на него по-русски — на узбекской кириллице все 10 раз, на латинице 6 из 10).
 _WHY = re.compile(r"\b(?:pochemu|otchego|iz-za\s+chego|nega|nimaga|(?:nima|ne)\s+uchun|why|how\s+come)\b")
+_WHICH = re.compile(r"\b(?:kakie|kakiye|kakih|kakoy|qaysi|qaysilar|qanday|qanaqa|chto|which|what)\b")
 _NOT_RECOGNIZED = (
     re.compile(r"\b(?:ne|ploho)\b.*\b(?:raspozn|uzna|opozna)\w*|\b(?:raspozn|uzna|opozna)\w*\s+ploho\b"),
     re.compile(r"\btani(?:l?ma|y\s+olma|yolma|l?olma)\w*|\b(?:yomon|emon)\s+tani\w*"),
@@ -832,6 +835,7 @@ _GOODS = re.compile(r"\b(?:tovar|mahsulot|product|item|goods)")
 _GOODS_MANY = re.compile(r"\b(?:tovar(?:y|ov|am|ami|ah)|(?:tovar|mahsulot)lar\w*|products|items|goods)\b")
 _WHY_KNOWN = re.compile(
     r"^(?:pochemu|otchego|iz-za|chego|nega|nimaga|nima|ne|uchun|why|how|come|"
+    r"kakie|kakiye|kakih|kakoy|qaysi|qaysilar|qanday|qanaqa|chto|which|what|"
     r"raspozn\w*|uzna(?:y|e|va|t|l)\w*|opozna\w*|tani\w*|olma(?:y|d)\w*|recogni[sz]\w*|ploho|yomon|emon|yahshi|horosho|"
     r"not|cannot|cant|can|doesnt|does|dont|do|didnt|did|isnt|is|arent|are|wont|poorly|badly|well|so|fail\w*|to|being|"
     r"tovar(?:y|ov|am|ami|ah|a)?|(?:tovar|mahsulot)(?:lar)?(?:ni|i|ini|im|imni|imiz|imizni)?|products?|items?|goods|"
@@ -845,10 +849,13 @@ _WHY_THIS = re.compile(r"\bthis\b(?!\s+(?:week|month)\b)")          # «this wee
 
 
 def unrecognized_days(history: list[dict]) -> int | None:
-    """Вопрос «почему программа не узнаёт товары» → за сколько дней отвечать (не сказано — 30). None — вопрос о другом."""
+    """Вопрос «почему программа не узнаёт товары» или «какие товары плохо узнаются» → за сколько дней отвечать (не сказано —
+    30). None — вопрос о другом."""
     said = _last_said(history)
     text = category_words.latin(said).replace("’", "")
-    if not _WHY.search(text) or not any(r.search(text) for r in _NOT_RECOGNIZED) or not _GOODS.search(text):
+    if not (_WHY.search(text) or _WHICH.search(text)):
+        return None
+    if not any(r.search(text) for r in _NOT_RECOGNIZED) or not _GOODS.search(text):
         return None
     if not _GOODS_MANY.search(text) and len(_users(history)) > 1:
         return None                              # «почему не узнаёт товар?» после разговора о Pepsi — это о Pepsi

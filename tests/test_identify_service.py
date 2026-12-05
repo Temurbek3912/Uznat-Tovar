@@ -54,7 +54,7 @@ def test_a_shown_product_is_named_with_its_details():
     embedder, matcher = _catalog()
     result = identify(_img(210, 35, 35), embedder, matcher, _lookup)
     assert result["status"] == "matched"
-    assert result["product"] == {"id": "p-cola", "name": "Кола 0,5 л", "brand": "BrandCola", "expected_price": 9900.0, "score": result["score"]}
+    assert result["product"] == {"id": "p-cola", "name": "Кола 0,5 л", "brand": "BrandCola", "expected_price": 9900.0, "price_demo": False, "score": result["score"]}
     assert result["score"] > 0.99
     assert result["candidates"][0]["name"] == "Кола 0,5 л" and 1 <= len(result["candidates"]) <= CANDIDATES_SHOWN
 

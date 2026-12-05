@@ -129,12 +129,13 @@ class Col:
 
 
 class FakeProduct:
-    id = sku = name = brand = category = expected_price = created_at = status = version = updated_at = None   # столбцы ниже
+    id = sku = name = brand = category = expected_price = price_is_demo = created_at = status = version = updated_at = None   # столбцы ниже
 
     def __init__(self, sku, name, brand="X", category="Напитки", expected_price=None, id=None, created_at=0):
         self.id = id or f"id-{sku}"
         self.sku, self.name, self.brand, self.category, self.expected_price, self.created_at = sku, name, brand, category, expected_price, created_at
         self.status, self.version, self.updated_at = "active", 1, None
+        self.price_is_demo = False                       # цену поставил магазин, а не программа
 
 
 class FakeBarcode:
@@ -149,7 +150,7 @@ class FakeProductImage:
     id = product_id = sha256 = role = is_active = source_ref = storage_path = created_at = None
 
 
-for _cls, _names in ((FakeProduct, "id sku name brand category expected_price created_at status version updated_at"), (FakeBarcode, "barcode product_id"),
+for _cls, _names in ((FakeProduct, "id sku name brand category expected_price price_is_demo created_at status version updated_at"), (FakeBarcode, "barcode product_id"),
                      (FakeProductImage, "id product_id sha256 role is_active source_ref storage_path created_at")):
     for _n in _names.split():
         setattr(_cls, _n, Col(_n, _cls))
@@ -877,7 +878,7 @@ def test_identify_answers_from_a_known_barcode_without_asking_the_worker(tmp_pat
         env.db.barcodes.append(FakeBarcode(EAN_A, "cola"))
         out = env.routes.run_identify(env.db, barcode_jpeg(EAN_A))
         assert out["status"] == "matched" and out["by"] == "barcode" and out["score"] == 1.0 and out["demo_mode"] is False
-        assert out["product"] == {"id": "cola", "name": "Кола 0,5 л", "brand": "BrandCola", "expected_price": 9900.0, "score": 1.0}
+        assert out["product"] == {"id": "cola", "name": "Кола 0,5 л", "brand": "BrandCola", "expected_price": 9900.0, "price_demo": False, "score": 1.0}
         assert out["barcode"] == {"code": EAN_A, "known": True} and env.queued == []              # воркер не нужен
         env.queue_down = True                                                                     # и при недоступной очереди код читается
         assert env.routes.run_identify(env.db, barcode_jpeg(EAN_A, seed=5))["product"]["name"] == "Кола 0,5 л"

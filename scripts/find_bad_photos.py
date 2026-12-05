@@ -4,6 +4,7 @@
     python -m scripts.find_bad_photos scan --out D:\\uznat_tovar\\bad-photos-2026-12-05
     python -m scripts.find_bad_photos apply --csv docs/catalog_cleanup/bad_photos_2026-12-05.csv            # показать
     python -m scripts.find_bad_photos apply --csv docs/catalog_cleanup/bad_photos_2026-12-05.csv --apply
+    python -m scripts.find_bad_photos check --dir D:\\uznat_tovar\\catalog-sets\\topup --out D:\\uznat_tovar\\topup-check
 
 Зачем. Фото каталога взяты из открытой базы (Open Food Facts). Среди них есть снимки состава и таблицы калорий
 (покупатель так товар не снимает) и снимки вскрытых товаров: початая пачка, пустая бутылка, печенье на тарелке.
@@ -20,6 +21,12 @@ scan — каждое активное эталонное фото показы�
 apply — строки с decision=delete удаляются НАСОВСЕМ: запись о фото, его вектор в кэше и сам файл. Решение владельца
 05.12.2026. Строки с decision=deactivate выводятся из эталонов, но остаются (файл и запись на месте, вернуть можно
 кнопкой). Железное правило: последнее фото товара не удаляется и не выводится — без фото товар не узнать по виду совсем.
+check — та же проверка, но для ФАЙЛОВ, которых в базе ещё нет: папка набора в формате scripts/import_catalog.py
+(<папка>/<артикул>/<фото>.jpg), обычно только что скачанная scripts/fetch_open_catalog.py --topup. Нужна, чтобы в эталоны
+не положить ещё один состав: годным считается только кадр «лицевая сторона, товар целый, товар в кадре».
+С --drop негодные файлы из папки удаляются, и дальше scripts/import_catalog.py добавит в каталог только годные.
+Базу check не трогает вообще.
+
 После удаления нужно пересобрать индекс:  python -m scripts.rebuild_index --apply --no-backfill --allow-missing
 Именно так: без --no-backfill пересборка вернёт удалённые фото в базу из прежнего индекса (у них там остался
 вектор), а --allow-missing — согласие на то, что этих векторов в новом индексе не будет.
@@ -263,6 +270,97 @@ def scan(out: Path, csv_path: Path, vision_url: str, limit: int) -> int:
     return 0
 
 
+CHECK_COLUMNS = ("sku", "file", "side", "opened", "no_product", "keep", "why")
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+def is_good_front(row: dict) -> bool:
+    """Годное новое фото для эталонов: лицевая сторона, товар целый, товар в кадре. «Сбоку/непонятно» не берём —
+    замер 2026-12-04 (docs/benchmark/front_side_hint_2026-12-04.md): на нелицевых кадрах узнавание 44–59 % против 85,9 %."""
+    return row["side"] == "front" and row["opened"] == "нет" and row["no_product"] == "нет"
+
+
+def check(folder: Path, out: Path, csv_path: Path, vision_url: str, limit: int, drop: bool) -> int:
+    """Проверить ФАЙЛЫ набора (<папка>/<артикул>/<фото>), которых в базе ещё нет. Базу не трогает.
+    С drop негодные файлы удаляются из набора (опустевшие папки — тоже)."""
+    files = sorted(f for f in folder.glob("*/*") if f.is_file() and f.suffix.lower() in IMAGE_EXTS)
+    if limit:
+        files = files[:limit]
+    if not files:
+        print(f"В папке {folder} нет фото", file=sys.stderr)
+        return 2
+    print(f"Новых фото на проверку: {len(files)}")
+    engine = Engine(vision_url)
+    rows, thumbs, failed = [], {}, 0
+    started = time.monotonic()
+    try:
+        for n, path in enumerate(files, 1):
+            image = load_image(path)
+            try:
+                answer = engine.ask(shrink(image))
+            except (OSError, urllib.error.URLError, KeyError, ValueError):
+                answer = None
+            if answer is None:
+                failed += 1
+                answer = {}
+            row = {"sku": path.parent.name, "file": f"{path.parent.name}/{path.name}",
+                   "side": str(answer.get("side", "")).strip().lower() or "other",
+                   "opened": "да" if answer.get("opened") is True else "нет",
+                   "no_product": "да" if answer.get("no_product") is True else "нет",
+                   "keep": "", "why": ""}
+            row["keep"] = "да" if is_good_front(row) else "нет"
+            row["why"] = SIDE_RU.get(row["side"], row["side"]) if row["keep"] == "да" else why_of(row)
+            rows.append(row)
+            thumbs[row["file"]] = thumb_data_uri(image)
+            if n % 25 == 0:
+                each = (time.monotonic() - started) / n
+                print(f"  {n}/{len(files)} — {each:.2f} с на фото, осталось ~{(len(files) - n) * each / 60:.0f} мин",
+                      flush=True)
+    finally:
+        engine.close()
+    good = [r for r in rows if r["keep"] == "да"]
+    out.mkdir(parents=True, exist_ok=True)
+    write_check_sheet(out / "new_photos.html", rows, thumbs)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=CHECK_COLUMNS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    dropped = 0
+    if drop:
+        for r in rows:
+            if r["keep"] == "нет":
+                (folder / r["file"]).unlink(missing_ok=True)
+                dropped += 1
+        for d in sorted(folder.glob("*")):
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+    print(f"\nГодных лицевых фото: {len(good)} из {len(rows)} "
+          f"(модель не ответила {failed}){f', удалено негодных файлов {dropped}' if drop else ''}.")
+    print(f"Страница: {out / 'new_photos.html'}\nСписок: {csv_path}")
+    if not drop:
+        print("Негодные файлы остались в папке: повторите с --drop, иначе они попадут в каталог.")
+    return 0
+
+
+def write_check_sheet(path: Path, rows: list[dict], thumbs: dict[str, str]) -> None:
+    cards = []
+    for r in sorted(rows, key=lambda r: (r["keep"] != "да", r["sku"])):
+        mark = "годное лицевое" if r["keep"] == "да" else f'НЕ берём: {r["why"]}'
+        colour = "#2e7d32" if r["keep"] == "да" else "#b00020"
+        cards.append(
+            f'<figure><img src="{thumbs[r["file"]]}" alt=""><figcaption><b>{html.escape(r["sku"])}</b><br>'
+            f'<small>{html.escape(r["file"].split("/")[-1])}</small><br>'
+            f'<small style="color:{colour}">{html.escape(mark)}</small></figcaption></figure>')
+    keep = sum(1 for r in rows if r["keep"] == "да")
+    path.write_text(
+        "<!doctype html><meta charset=utf-8><title>Новые фото</title><style>body{font:14px sans-serif;margin:16px;"
+        "background:#fff;color:#111}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}"
+        "figure{margin:0;border:1px solid #ccc;padding:6px;border-radius:6px}img{width:100%;height:220px;"
+        "object-fit:contain;background:#f4f4f4}</style><h1>Новых фото: " + str(len(rows))
+        + ", годных лицевых: " + str(keep) + "</h1><main>" + "".join(cards) + "</main>", encoding="utf-8")
+
+
 # --------------------------------------------------------------------------- применение
 
 
@@ -373,9 +471,24 @@ def main(argv=None) -> int:
     a = sub.add_parser("apply", help="применить решения из столбца decision")
     a.add_argument("--csv", required=True)
     a.add_argument("--apply", action="store_true", help="записать в базу (иначе только показать)")
+    c = sub.add_parser("check", help="проверить НОВЫЕ файлы набора, которых в базе ещё нет (базу не трогает)")
+    c.add_argument("--dir", required=True, help="папка набора: <папка>/<артикул>/<фото>.jpg")
+    c.add_argument("--out", required=True, help="папка для страницы с миниатюрами (на D)")
+    c.add_argument("--csv", default="", help="список ответов модели (по умолчанию <out>/new_photos.csv)")
+    c.add_argument("--vision-url", default="", help="адрес уже запущенного движка (иначе поднимается свой)")
+    c.add_argument("--limit", type=int, default=0, help="проверить только первые N фото (для пробы)")
+    c.add_argument("--drop", action="store_true", help="удалить негодные файлы из папки набора")
     args = ap.parse_args(argv)
     if args.cmd == "scan":
         return scan(Path(args.out), Path(args.csv), args.vision_url, args.limit)
+    if args.cmd == "check":
+        folder = Path(args.dir)
+        if not folder.is_dir():
+            print(f"Нет папки: {folder}", file=sys.stderr)
+            return 2
+        out = Path(args.out)
+        return check(folder, out, Path(args.csv) if args.csv else out / "new_photos.csv",
+                     args.vision_url, args.limit, args.drop)
     path = Path(args.csv)
     if not path.is_file():
         print(f"Нет файла: {path}", file=sys.stderr)

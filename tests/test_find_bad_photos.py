@@ -1,7 +1,7 @@
 """Плохие фото в эталонах (scripts/find_bad_photos.py): что считается плохим, сколько фото остаётся, план уборки."""
 import pytest
 
-from scripts.find_bad_photos import is_bad, photos_left, plan, why_of
+from scripts.find_bad_photos import is_bad, is_good_front, photos_left, plan, why_of
 from tests.test_product_images import database, env  # noqa: F401 — фикстуры с настоящей базой
 
 
@@ -99,3 +99,12 @@ def test_backfill_without_index_does_not_bring_deleted_photos_back(env):  # noqa
     assert P.backfill(env.registry, env.products(), env.uploads, index=None, **kw).import_registered == 0
     assert env.db.query(ProductImage).count() == 0
     assert P.backfill(env.registry, env.products(), env.uploads, index=index, **kw).import_registered == 1
+
+
+def test_good_front_is_only_front_whole_product_in_frame():
+    good = {"side": "front", "opened": "нет", "no_product": "нет"}
+    assert is_good_front(good)
+    assert not is_good_front({**good, "side": "back"})
+    assert not is_good_front({**good, "side": "other"})     # «сбоку/непонятно» в эталоны не берём
+    assert not is_good_front({**good, "opened": "да"})
+    assert not is_good_front({**good, "no_product": "да"})

@@ -116,3 +116,21 @@ def test_popular_skips_alcohol_tobacco_and_products_without_front():
     cig = {"code": "3", "product_name": "Winston", "images": front, "categories_tags": ["en:tobacco"]}
     nofront = {"code": "4", "product_name": "Fanta", "images": {"1": {}}}
     assert [p["code"] for p in foc.pick_popular([ok, beer, cig, nofront], 10)] == ["1"]
+
+
+def test_topup_takes_fronts_first_without_text_photos_and_without_already_downloaded():
+    images = {"1": {}, "2": {}, "3": {}, "front_ru": {"imgid": "3", "rev": "7"}, "front_en": {"imgid": "1"},
+              "ingredients_ru": {"imgid": "2"}}
+    # лицевые вперёд (ru раньше en), снимок состава (2) не берём, уже скачанное — мимо
+    assert foc.topup_photos(images, set()) == [("front_ru.jpg", "front_ru.7"), ("front_en.jpg", "1"),
+                                               ("1.jpg", "1"), ("3.jpg", "3")]
+    assert foc.topup_photos(images, {"front_ru.jpg", "1.jpg"}) == [("front_en.jpg", "1"), ("3.jpg", "3")]
+    assert foc.topup_photos(images, set(), limit=2) == [("front_ru.jpg", "front_ru.7"), ("front_en.jpg", "1")]
+    assert foc.topup_photos({}, set()) == []
+    # всё, что есть в открытой базе, уже скачано — доснимать нечего
+    assert foc.topup_photos({"1": {}, "front_ru": {"imgid": "1"}}, {"1.jpg", "front_ru.jpg"}) == []
+
+
+def test_topup_other_language_front_is_taken_last():
+    images = {"front_kk": {"imgid": "1"}, "front_ru": {"imgid": "2"}, "1": {}}
+    assert [f for f, _ in foc.topup_photos(images, set())] == ["front_ru.jpg", "front_kk.jpg", "1.jpg"]

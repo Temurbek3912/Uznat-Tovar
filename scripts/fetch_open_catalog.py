@@ -10,6 +10,8 @@
                                                                     # пробный набор «много фото»: до 15 фото на товар
     python -m scripts.fetch_open_catalog --popular 480 --countries uzbekistan,russia,kazakhstan --out D:/uznat_tovar/catalog-sets/popular-500
                                                                     # каталог ~500 товаров: лицевая сторона первой, без снимков состава
+    python -m scripts.fetch_open_catalog --topup --need 3 --out D:/uznat_tovar/catalog-sets/topup-2026-12-05
+                                                                    # докачать фото уже загруженным товарам, у которых их мало
 
 Только для проверки: фото в открытых базах сняты покупателями, по 1–5 на товар, 400 px. Цен в открытых базах почти нет — цена пустая.
 Артикул каждого товара — «UZ-<штрихкод>» (по приставке тестовые товары легко найти и убрать). Повторный запуск докачивает недостающее.
@@ -501,6 +503,118 @@ def fetch(out: Path, country: str, prefix: str) -> None:
     _done(out, rows, photos)
 
 
+OFF_BASE = "https://world.openfoodfacts.org"
+FRONT_LANG_ORDER = ("front_ru", "front_uz", "front_en")
+
+
+def fetch_product(code: str) -> dict | None:
+    """Товар из открытых баз по штрихкоду: Open Food Facts, затем Open Beauty Facts и Open Products Facts.
+    Нет такого товара ни в одной — None. Новых источников не добавляем (решение владельца 2026-11-17, docs/CATALOG_SOURCES.md)."""
+    for src, base in zip(("off", "obf", "opf"), (OFF_BASE, *OTHER_BASES)):
+        try:
+            data = _get_json(f"{base}/api/v2/product/{code}?fields={FIELDS}")
+        except Exception:  # noqa: BLE001
+            continue
+        p = data.get("product") or {}
+        if int(data.get("status") or 0) == 1 and p:
+            return dict(p, _src=src)
+        time.sleep(0.3)
+    return None
+
+
+def topup_photos(images: dict, have: set[str], limit: int = POPULAR_MAX_PHOTOS) -> list[tuple[str, str]]:
+    """Фото товара, которых в каталоге ещё НЕТ: (имя файла, имя на сервере без «.400.jpg»).
+    Сначала выбранные в открытой базе ЛИЦЕВЫЕ стороны (front_<язык>.<ревизия>, ru/uz/en вперёд), затем остальные загруженные
+    снимки, кроме отмеченных в базе как состав, таблица калорий или упаковка (TEXT_PHOTO_KINDS). Уже скачанные пропускаются
+    по имени файла (have); полные повторы всё равно отсеет scripts/import_catalog.py по SHA-256 файла."""
+    images = images or {}
+    text_ids = {str(v.get("imgid")) for k, v in images.items()
+                if isinstance(v, dict) and k.split("_")[0] in TEXT_PHOTO_KINDS and v.get("imgid")}
+    fronts = sorted(k for k, v in images.items() if k.startswith("front_") and isinstance(v, dict) and v.get("imgid"))
+    order = [k for k in FRONT_LANG_ORDER if k in fronts] + [k for k in fronts if k not in FRONT_LANG_ORDER]
+    out: list[tuple[str, str]] = []
+    for key in order:
+        rev = images[key].get("rev")
+        out.append((f"{key}.jpg", f"{key}.{rev}" if rev else str(images[key]["imgid"])))
+    for i in sorted((k for k in images if k.isdigit()), key=int):
+        if i not in text_ids:
+            out.append((f"{i}.jpg", i))
+    return [(fname, remote) for fname, remote in out if fname not in have][:limit]
+
+
+def topup_targets(need: int, only: set[str] | None = None) -> list[tuple[str, str, set[str]]]:
+    """Товары каталога, которым стоит доснять фото: (артикул, штрихкод, имена уже скачанных файлов).
+    Берутся товары не в архиве, у которых активных эталонных фото меньше need; с only — только эти артикулы (сколько бы
+    фото у них ни было). Артикул товара открытой базы — «UZ-<штрихкод>»; у своих товаров магазина штрихкода в артикуле нет,
+    их пропускаем — в открытых базах их искать не по чему."""
+    from app.db.models import PRODUCT_ACTIVE, Product, ProductImage  # noqa: PLC0415
+    from app.db.session import SessionLocal  # noqa: PLC0415
+    db = SessionLocal()
+    try:
+        rows: list[tuple[str, str, set[str]]] = []
+        for product in db.query(Product).filter(Product.status == PRODUCT_ACTIVE).order_by(Product.sku).all():
+            sku = str(product.sku or "")
+            if only is not None and sku not in only:
+                continue
+            if not sku.startswith("UZ-") or not sku[3:].isdigit():
+                continue
+            names = [n for (n,) in db.query(ProductImage.original_name).filter(
+                ProductImage.product_id == product.id, ProductImage.role == "reference",
+                ProductImage.is_active.is_(True)).all()]
+            if only is None and len(names) >= need:
+                continue
+            rows.append((sku, sku[3:], {str(n or "").replace("\\", "/").split("/")[-1] for n in names}))
+        return rows
+    finally:
+        db.close()
+
+
+def fetch_topup(out: Path, targets: list[tuple[str, str, set[str]]], limit: int) -> None:
+    """Докачать фото УЖЕ ЗАГРУЖЕННЫМ товарам каталога из тех же открытых баз. Папка получается в формате
+    scripts/import_catalog.py: out/<артикул>/<фото>.jpg — только новые фото, товары с ними уже есть в базе.
+    Дальше: проверить кадры большой моделью (scripts/find_bad_photos.py check) и добавить
+    scripts/import_catalog.py --dir out --photo-credit "Open Food Facts, CC BY-SA"."""
+    out.mkdir(parents=True, exist_ok=True)
+    rows, photos, gone, nothing = [], 0, [], []
+    for n, (sku, code, have) in enumerate(targets, 1):
+        p = fetch_product(code)
+        if p is None:
+            gone.append(sku)
+            print(f"  {sku}: в открытых базах такого товара больше нет", flush=True)
+            continue
+        wanted = topup_photos(p.get("images") or {}, have, limit)
+        if not wanted:
+            nothing.append(sku)
+            print(f"  {sku}: нового нет — всё, что есть в открытой базе, уже скачано", flush=True)
+            continue
+        folder = out / sku
+        folder.mkdir(exist_ok=True)
+        got = 0
+        for fname, remote in wanted:
+            url = f"{IMAGE_HOSTS[p['_src']]}/images/products/{_image_dir(code)}/{remote}.400.jpg"
+            if download(url, folder / fname):
+                got += 1
+            time.sleep(0.15)
+        if not got:
+            _drop_folder(folder)
+            nothing.append(sku)
+            print(f"  {sku}: фото не скачались", flush=True)
+            continue
+        photos += got
+        rows.append({"sku": sku, "name": "", "brand": "", "category": "", "price": ""})
+        print(f"  {sku}: +{got} фото ({', '.join(f for f, _ in wanted[:got])})", flush=True)
+        if n % 25 == 0:
+            print(f"  …{n}/{len(targets)}: товаров с новыми фото {len(rows)}, фото {photos}", flush=True)
+    (out / "topup_report.csv").write_text(
+        "sku;итог\n" + "".join(f"{s};нет в открытых базах\n" for s in gone)
+        + "".join(f"{s};нового нет\n" for s in nothing)
+        + "".join(f"{r['sku']};есть новые фото\n" for r in rows), encoding="utf-8-sig", newline="")
+    print(f"\nГотово. Товаров с новыми фото {len(rows)}, фото всего {photos}. "
+          f"Нет в открытых базах {len(gone)}, нового нет у {len(nothing)}.")
+    print(f"Папка: {out}  (products.csv не пишется — товары уже есть в базе)")
+    print(f'Дальше: python -m scripts.import_catalog --dir {out} --photo-credit "Open Food Facts, CC BY-SA"')
+
+
 def link_barcodes(out: Path) -> None:
     """Штрихкоды из barcodes.csv -> таблица штрихкодов базы (товар уже загружен scripts/import_catalog.py). Занятые коды не трогаются."""
     from app.db.models import Product, ProductBarcodeORM  # noqa: PLC0415
@@ -541,8 +655,24 @@ def main() -> None:
     ap.add_argument("--popular", type=int, default=0, help="каталог из N товаров: товары --countries по очереди, внутри — "
                     "самые сканируемые; только с лицевой стороной, без алкоголя и табака, без снимков состава")
     ap.add_argument("--alcohol", action="store_true", help="--rich: ещё пиво, водка, вино этих стран (категория «Алкоголь (21+)»)")
+    ap.add_argument("--topup", action="store_true", help="докачать фото УЖЕ загруженным товарам каталога (тем, у которых их "
+                    "меньше --need); только новые фото, товары не создаются")
+    ap.add_argument("--need", type=int, default=3, help="--topup: доснимать товары, у которых активных эталонных фото меньше "
+                    "стольких (замер docs/benchmark/photo_coverage_2026-12-05.md: «мало фото» — меньше трёх)")
+    ap.add_argument("--skus", default="", help="--topup: только эти артикулы через запятую или файл со списком (по одному в "
+                    "строке) — сколько бы фото у них ни было")
+    ap.add_argument("--max-new", type=int, default=POPULAR_MAX_PHOTOS, help="--topup: не больше стольких новых фото на товар")
     args = ap.parse_args()
-    if args.popular:
+    if args.topup:
+        only = None
+        if args.skus:
+            path = Path(args.skus)
+            raw = path.read_text(encoding="utf-8").split() if path.is_file() else args.skus.split(",")
+            only = {s.strip() for s in raw if s.strip()}
+        targets = topup_targets(args.need, only)
+        print(f"Товаров, которым нужны фото: {len(targets)}")
+        fetch_topup(Path(args.out), targets, args.max_new)
+    elif args.popular:
         from app.db.models import ProductBarcodeORM  # noqa: PLC0415
         from app.db.session import SessionLocal  # noqa: PLC0415
         db = SessionLocal()

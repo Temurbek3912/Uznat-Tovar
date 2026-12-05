@@ -2,7 +2,8 @@
    строкой (только textContent), поэтому название товара из базы безопасно. Тексты берутся через deps.t (i18n.js), значки — через Icons.
    Ответ сервера (app/services/identify_service.py): {status: matched | uncertain | not_in_catalog | unknown | empty_catalog, product, candidates, guess}.
    Необязательные поля товара: category (категория), fields — [{label, value}], уже переведённые на язык интерфейса (у каждой категории свой набор),
-   hide_price — магазин не показывает цену покупателю (блока цены нет). deps.browse — товар выбран из списка (shop-list.js): без отметки «Узнали» и ссылки «Это не тот товар».
+   hide_price — магазин не показывает цену покупателю (блока цены нет); price_demo — цену поставила программа для показа,
+   под ней пишется, что она примерная (решение владельца 05.12.2026: примерные цены только с явной подписью). deps.browse — товар выбран из списка (shop-list.js): без отметки «Узнали» и ссылки «Это не тот товар».
    Ticket.render(document, hostElement, view, deps):
      view = {state, product, candidates, guess, message, hint}; state — idle | searching | matched | uncertain | not_in_catalog | unknown | empty_catalog | camera_error | error
      hint === "front_side" — внизу карточки строка «снимите лицевую сторону» (кадр похож на состав или обратную сторону)
@@ -96,6 +97,8 @@
         if (priceText) {
           price.appendChild(node(doc, "span", "ticket__amount", priceText));
           price.appendChild(node(doc, "span", "ticket__unit", t("ticket.price_unit")));
+          // Цена примерная (её поставила программа, а не магазин): покупатель обязан это видеть, иначе примет её за настоящую
+          if (product.price_demo) price.appendChild(node(doc, "span", "ticket__price-note", t("ticket.price_demo")));
         } else price.appendChild(node(doc, "span", "", t("ticket.no_price")));
         card.appendChild(price);
       }

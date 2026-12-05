@@ -106,6 +106,8 @@ a.btn { text-decoration: none; text-align: center; }                      /* к�
 .ticket__price { display: flex; align-items: baseline; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-3); }
 .ticket__amount { font-size: var(--fs-2xl); line-height: var(--lh-tight); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .ticket__unit, .ticket__price--none { color: var(--ink-muted); font-size: var(--fs-s); }
+/* «Цена примерная, её поставила программа»: видно рядом с ценой, иначе покупатель примет её за настоящую */
+.ticket__price-note { color: var(--ink-muted); font-size: var(--fs-s); flex-basis: 100%; }
 .ticket__actions { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ticket--unknown .ticket__actions, .ticket--empty_catalog .ticket__actions, .ticket--camera_error .ticket__actions, .ticket--error .ticket__actions { margin-top: auto; }
 .ticket__title { font-size: var(--fs-xl); line-height: var(--lh-tight); }

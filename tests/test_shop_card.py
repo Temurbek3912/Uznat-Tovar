@@ -11,7 +11,7 @@ from app.services import shop_card as sc
 
 def product(**kw):
     base = dict(name="Кола", brand="Coca-Cola", category="Напитки", expected_price=9900.0, manufacturer=None, country=None,
-                net_content=None, ingredients=None, description=None, in_stock=None)
+                net_content=None, ingredients=None, description=None, in_stock=None, price_is_demo=None)
     base.update(kw)
     return types.SimpleNamespace(**base)
 
@@ -60,6 +60,14 @@ def test_card_has_only_enabled_and_non_empty_fields():
     assert "price" not in no_price and no_price["details"] == {"ingredients": "вода, сахар"}
     assert sc.card(product(expected_price=None, in_stock=None), ("price", "in_stock")) == {
         "name": "Кола", "brand": "Coca-Cola", "category": "Напитки", "price": None, "details": {}}
+
+
+def test_demo_price_is_marked_so_the_page_can_say_it_is_only_an_example():
+    # Цену поставила программа (scripts/enrich_open_catalog.py --demo-prices) — карточка обязана это показать
+    assert sc.card(product(price_is_demo=True), ("price",))["price_demo"] is True
+    assert "price_demo" not in sc.card(product(), ("price",))                      # цена магазина — без подписи
+    assert "price_demo" not in sc.card(product(price_is_demo=True), ("country",))   # магазин цену не показывает вовсе
+    assert "price_demo" not in sc.card(product(expected_price=None, price_is_demo=True), ("price",))   # цены нет
 
 
 def test_clean_detail():

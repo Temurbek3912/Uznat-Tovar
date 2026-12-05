@@ -27,7 +27,7 @@ ENTRY_PAGES = {"login.html": {"module": "login.js", "start": "Login"}, "index.ht
 ALL_PAGES = [*STAFF_PAGES, *ENTRY_PAGES]
 OWN_SCRIPTS = {"theme.js", "theme-apply.js", "i18n.js", "i18n.ru.js", "i18n.uz.js", "i18n.uz-cyrl.js", "i18n.en.js", "icons.js", "auth.js",
                "ticket.js", "boot.js", "catalog.js", "productlist.js", "shell.js", "identify.js", "products.js", "settings.js", "admin.js",
-               "login.js", "index.js"}
+               "login.js", "index.js", "shop.js"}        # shop.js — плитки похожих товаров, общие со страницами покупателя
 SCRIPT_ORDER = [("i18n.js", "i18n.ru.js"), ("i18n.js", "i18n.uz.js"), ("i18n.js", "i18n.uz-cyrl.js"), ("i18n.js", "i18n.en.js"),
                 ("i18n.en.js", "auth.js"), ("icons.js", "ticket.js"), ("ticket.js", "productlist.js"), ("catalog.js", "productlist.js"),
                 ("auth.js", "shell.js"), ("auth.js", "login.js")]

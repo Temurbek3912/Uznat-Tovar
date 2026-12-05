@@ -1,6 +1,8 @@
 /* Экран «Узнать товар» (identify.html): камера, запрос к серверу, ценник, вход. Логика вынесена из страницы в модуль, как у витрины
    (preview.js): страница только подключает файлы и вызывает Identify.start(window) — поэтому всё проверяется на настоящей разметке
    (tools/identify_smoke_test.js). Чистые функции (когда отправлять кадр и др.) перенесены из прежней страницы без изменений.
+   Под карточкой узнанного товара — похожие товары: их отдаёт GET /api/v1/public/related/{id}, а рисуют те же плитки, что на
+   страницах покупателя (Shop.helpers из shop.js) — второго способа рисовать нет.
    Тексты — только через I18N.t, ответ рисует Ticket, вход и токен ведёт общий модуль Auth (auth.js). Данные в разметку строкой не подставляются:
    только textContent / setAttribute. Сервер: POST /api/v1/catalog/identify -> {status: matched | uncertain | unknown | empty_catalog, product, candidates}. */
 (function (root, factory) {
@@ -47,7 +49,8 @@
     var brand = p && typeof p.brand === "string" && p.brand !== NO_BRAND ? p.brand : "";
     return {
       id: p.id, name: p.name || "", brand: brand, expected_price: p.expected_price === undefined ? null : p.expected_price,
-      category: typeof p.category === "string" ? p.category : "", fields: Array.isArray(p.fields) ? p.fields : []
+      category: typeof p.category === "string" ? p.category : "", fields: Array.isArray(p.fields) ? p.fields : [],
+      price_demo: !!p.price_demo                       // цену поставила программа — ценник подпишет её «примерная»
     };
   }
   /** Добавить подсказку «снимите лицевую сторону», только если сервер её прислал. */
@@ -149,14 +152,56 @@
     function renderTicket() {
       Ticket.render(doc, $("ticket"), builtView(), deps);
       $("stage").setAttribute("data-state", lastView.state);
+      drawRecs();                                 // похожие перерисовываются вместе с карточкой (в том числе при смене языка)
     }
-    function setTicket(view) { lastView = view; renderTicket(); }
+    function setTicket(view) { lastView = view; renderTicket(); return loadRecs(); }
     function scrollToTicket() {
       var box = $("ticket");                       // на телефоне ответ ниже камеры: сам подъезжает в поле зрения
       if (!box.scrollIntoView) return;
       var calm = win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
       box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "nearest" });
     }
+    // ----- похожие товары под карточкой: тот же показ, что у покупателя (shop.js), и тот же адрес GET /api/v1/public/related/{id}
+    var recs = { helpers: undefined, forId: null, related: null };
+    function recsHelpers() {                      // shop.js не подключён (старая разметка) — похожих просто нет
+      if (recs.helpers === undefined) recs.helpers = (win.Shop && win.Shop.helpers) || null;
+      return recs.helpers;
+    }
+    function matchedId() {                        // похожие показываются только у УВЕРЕННО узнанного товара
+      return lastView.state === "matched" && lastView.product && lastView.product.id ? lastView.product.id : null;
+    }
+    /** Плитка похожего товара -> товар для ценника: подписи сведений — на языке страницы (тот же withFields, что у покупателя). */
+    function recProduct(item) {
+      var H = recsHelpers();
+      var view = H && H.withFields ? H.withFields({ details: item.details || {} }, t) : null;
+      return ticketProduct({
+        id: item.ref, name: item.name, brand: item.brand, category: item.category,
+        expected_price: Object.prototype.hasOwnProperty.call(item, "price") ? item.price : null,
+        price_demo: item.price_demo, fields: view && Array.isArray(view.fields) ? view.fields : []
+      });
+    }
+    function drawRecs() {
+      var host = $("recsHost"), H = recsHelpers(), id = matchedId();
+      if (!host) return;
+      if (!H || !id || recs.forId !== id || !recs.related) { host.hidden = true; return; }
+      H.renderRelated(doc, host, recs.related, t, Ticket, function (item) {
+        setTicket({ state: "matched", product: recProduct(item) });     // нажали похожий товар — он становится карточкой
+        scrollToTicket();
+      });
+    }
+    function loadRecs() {
+      var H = recsHelpers(), id = matchedId();
+      if (!H || !id) { recs.forId = null; recs.related = null; drawRecs(); return Promise.resolve(); }
+      if (recs.forId === id) { drawRecs(); return Promise.resolve(); }
+      recs.forId = id; recs.related = null;
+      drawRecs();
+      return H.loadRelated(win, id).then(function (related) {
+        if (recs.forId !== id) return;                                 // ответ про прежний товар не рисуем
+        recs.related = related;
+        drawRecs();
+      });
+    }
+
     function pick(candidate) {
       setTicket({ state: "matched", product: candidate });
       pushHistory({ status: "matched", product: candidate });

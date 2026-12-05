@@ -253,7 +253,8 @@ def test_rate_limit_per_device(env):
 def test_store_info_has_name_and_languages_but_not_the_address(env):
     body = env.client.get("/api/v1/public/store").json()
     assert body == {"name": "Магазин у дома", "languages": ["ru", "uz", "uz-Cyrl", "en"],
-                    "card_fields": ["price", "net_content", "manufacturer", "country", "in_stock"]}
+                    "card_fields": ["price", "net_content", "manufacturer", "country", "in_stock",
+                                    "ingredients", "description"]}
 
 
 # ------------------------------------------------------------------ вход покупателя: что на нём есть, а чего нет

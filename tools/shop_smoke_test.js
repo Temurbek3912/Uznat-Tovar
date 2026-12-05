@@ -78,6 +78,18 @@ test("рекомендации: из ответа — только плитки 
   assert.ok(html.includes('id="recsHost"'));
 });
 
+test("примерная цена: price_demo переходит в карточку и подписывается на плитке", () => {
+  assert.strictEqual(H.toProduct({ name: "A", price: 9900, price_demo: true, details: {} }).price_demo, true);
+  assert.strictEqual(H.toProduct({ name: "A", price: 9900, details: {} }).price_demo, undefined);
+  const Ticket = require(path.join(__dirname, "..", "frontend", "ticket.js"));
+  const doc = new (require("./fake_dom.js").FakeDocument)();
+  const t = (k) => ({ "ticket.price_unit": "сум", "shop.price_demo": "примерная" })[k] || k;
+  const demo = H.tile(doc, { name: "A", ref: "r1", price: 9900, price_demo: true }, t, Ticket, () => {});
+  assert.ok(demo.byClass("shoplist__price")[0].textContent.includes("примерная"));
+  const own = H.tile(doc, { name: "A", ref: "r2", price: 9900 }, t, Ticket, () => {});
+  assert.ok(!own.byClass("shoplist__price")[0].textContent.includes("примерная"));
+});
+
 test("уменьшение снимка: длинная сторона не больше предела, пропорции сохраняются, мелкие не увеличиваются", () => {
   assert.deepStrictEqual(H.fitSize(4000, 3000, 1600), { width: 1600, height: 1200 });
   assert.deepStrictEqual(H.fitSize(3000, 4000, 1600), { width: 1200, height: 1600 });

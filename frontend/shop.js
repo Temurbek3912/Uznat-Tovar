@@ -32,6 +32,7 @@
     var out = { name: p.name, brand: p.brand, category: p.category, details: p.details && typeof p.details === "object" ? p.details : {} };
     if (typeof p.ref === "string" && p.ref) out.ref = p.ref;           // номер товара — для «похожих» (GET /public/related)
     if (Object.prototype.hasOwnProperty.call(p, "price")) out.expected_price = p.price; else out.hide_price = true;
+    if (p.price_demo) out.price_demo = true;                           // цена примерная: ценник подписывает её
     return out;
   }
 
@@ -173,7 +174,12 @@
     if (Object.prototype.hasOwnProperty.call(item, "price")) {
       var price = Ticket.formatPrice(item.price);
       // Нет цены — на плитке ничего не пишем (редизайн 2026-11-15: «Цена не указана» на каждой плитке только мешала искать товар).
-      if (price) text.appendChild(el("span", "shoplist__price", price + " " + t("ticket.price_unit")));
+      if (price) {
+        var line = price + " " + t("ticket.price_unit");
+        // Примерную цену подписываем и на плитке: «12 000 сум (примерная)»
+        if (item.price_demo) line += " (" + t("shop.price_demo") + ")";
+        text.appendChild(el("span", "shoplist__price", line));
+      }
     }
     b.appendChild(text);
     b.addEventListener("click", function () { onClick(item, b); });

@@ -16,8 +16,9 @@ import json
 
 # Порядок — как в карточке и в настройке
 CARD_FIELDS: tuple[str, ...] = ("price", "net_content", "manufacturer", "country", "in_stock", "ingredients", "description")
-# Набор по умолчанию (магазин ещё ничего не выбирал): короткие сведения; длинные тексты (состав, описание) — по желанию магазина
-DEFAULT_FIELDS: tuple[str, ...] = ("price", "net_content", "manufacturer", "country", "in_stock")
+# Набор по умолчанию (магазин ещё ничего не выбирал): всё, что есть у товара. Пустые поля в карточку всё равно не попадают
+# (details_of), поэтому лишнего покупатель не увидит; выключить ненужное магазин может в «Карточке для покупателя».
+DEFAULT_FIELDS: tuple[str, ...] = CARD_FIELDS
 # Коды, которыми могут попытаться включить срок годности: отказ с объяснением, а не «неизвестное поле»
 EXPIRY_CODES = frozenset({"expiry", "expiry_date", "expires", "expiration", "expiration_date", "best_before", "shelf_life",
                           "use_by", "srok", "srok_godnosti"})
@@ -106,11 +107,14 @@ def _shown(value, placeholders) -> str:
 
 def card(product, fields: tuple[str, ...]) -> dict:
     """Публичная карточка: название, бренд, категория всегда; цена — ключ price, только если магазин её показывает
-    (нет ключа — страница не пишет «цена не указана»); прочие сведения — details. Без id, штрихкодов, служебных полей."""
+    (нет ключа — страница не пишет «цена не указана»); price_demo — цена примерная, её поставила программа, а не магазин
+    (страница обязана подписать её); прочие сведения — details. Без id, штрихкодов, служебных полей."""
     out = {"name": product.name, "brand": _shown(product.brand, PLACEHOLDER_BRANDS),
            "category": _shown(product.category, PLACEHOLDER_CATEGORIES)}
     if "price" in fields:
         out["price"] = _price(product.expected_price)
+        if out["price"] is not None and getattr(product, "price_is_demo", None):
+            out["price_demo"] = True
     out["details"] = details_of(product, fields)
     return out
 

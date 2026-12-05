@@ -260,6 +260,20 @@ def test_patch_changes_name_and_price_but_never_the_sku(env):
     assert resp.json()["expected_price"] is None and resp.json()["name"] == "Кола 0,5 л"
 
 
+def test_shop_price_removes_the_example_mark(env):
+    """Цена была примерной (её поставила программа) — магазин вписал свою, и подпись «примерная» снимается."""
+    from app.db.models import Product
+
+    pid = add_product(env, sku="COLA", price=1000.0)
+    h = headers_for(env, "admin")
+    with env.Session() as db:
+        db.get(Product, pid).price_is_demo = True
+        db.commit()
+    env.client.patch(f"/api/v1/catalog/products/{pid}", headers=h, json={"expected_price": "9 900"})
+    with env.Session() as db:
+        assert db.get(Product, pid).price_is_demo is False
+
+
 def test_patch_sets_and_clears_customer_details(env):
     """Сведения для карточки покупателя (миграция 0007): ставятся, убираются пустой строкой; длинный текст — отказ без половины."""
     pid = add_product(env, sku="COLA", name="Кола")

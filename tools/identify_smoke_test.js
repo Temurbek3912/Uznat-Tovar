@@ -11,10 +11,13 @@ const { FakeDocument, parseHtml, makeStorage } = require("./fake_dom.js");
 const FRONT = path.join(__dirname, "..", "frontend");
 const I18N = require(path.join(FRONT, "i18n.js")), Theme = require(path.join(FRONT, "theme.js")), Icons = require(path.join(FRONT, "icons.js"));
 const Ticket = require(path.join(FRONT, "ticket.js")), Identify = require(path.join(FRONT, "identify.js")), Auth = require(path.join(FRONT, "auth.js"));
+const Shop = require(path.join(FRONT, "shop.js"));                      // плитки похожих товаров — общие со страницами покупателя
 const HTML = fs.readFileSync(process.env.IDENTIFY_HTML || path.join(FRONT, "identify.html"), "utf-8");
 const SCRIPT = fs.readFileSync(path.join(FRONT, "identify.js"), "utf-8");
-const CSS = fs.readFileSync(path.join(FRONT, "ui.css"), "utf-8");
+const CSS = fs.readFileSync(path.join(FRONT, "ui.css"), "utf-8") + fs.readFileSync(path.join(FRONT, "shop.css"), "utf-8");   // плитки похожих товаров — в shop.css
 const DICTS = { ru: require(path.join(FRONT, "i18n.ru.js")), uz: require(path.join(FRONT, "i18n.uz.js")), en: require(path.join(FRONT, "i18n.en.js")) };
+const DICT_CYRL = require(path.join(FRONT, "i18n.uz-cyrl.js"));
+const ALL_DICTS = { ru: DICTS.ru, uz: DICTS.uz, "uz-Cyrl": DICT_CYRL, en: DICTS.en };   // все четыре языка страницы
 
 let passed = 0;
 async function test(name, fn) { try { await fn(); passed++; } catch (err) { console.error("FAIL:", name); throw err; } }
@@ -42,7 +45,7 @@ function boot(opts) {
   const session = makeStorage(opts.token === null ? {} : { shelf_audit_token: opts.token || "tok" });
   session.removeItem = (k) => { session._m.delete(k); };                       // в настоящем браузере removeItem есть
   const i18n = I18N.create({ localStorage: local, navigator: { languages: ["ru"] }, document: doc });
-  for (const c of ["ru", "uz", "en"]) i18n.add(c, DICTS[c]);
+  for (const c of Object.keys(ALL_DICTS)) i18n.add(c, ALL_DICTS[c]);
   const theme = Theme.create({ localStorage: local, document: doc, matchMedia: () => ({ matches: false }) });
   const calls = [], errors = [], cam = { scene: 50, stops: 0, constraints: null, widths: [], alternate: false, fail: null, starts: 0 };
   const me = opts.me === undefined ? ME_ADMIN : opts.me;
@@ -50,7 +53,8 @@ function boot(opts) {
     [/\/auth\/me$/, () => (typeof me === "function" ? me() : json(200, me))],
     [/\/auth\/login$/, (u, o) => (opts.login ? opts.login(u, o) : json(200, { access_token: "new-token" }))],
     [/\/catalog\/identify(\?|$)/, (u, o) => { const a = typeof opts.answer === "function" ? opts.answer(u, o) : opts.answer; return Promise.resolve(a).then((r) => (r && r.status && r.ok !== undefined ? r : json(200, r))); }],
-    [/\/catalog\/products\//, (u, o) => (opts.patch ? opts.patch(u, o) : json(200, {}))]
+    [/\/catalog\/products\//, (u, o) => (opts.patch ? opts.patch(u, o) : json(200, {}))],
+    [/\/public\/related\//, (u) => (opts.related ? opts.related(u) : json(200, { similar: [], together: [] }))]
   ];
   const fetch = async (url, o) => {
     calls.push({ url, opts: o || {} });
@@ -62,6 +66,7 @@ function boot(opts) {
   if (opts.camera !== "none") navigator.mediaDevices = { getUserMedia: async (c) => { cam.constraints = c; cam.starts++; if (cam.fail) throw cam.fail; return { getTracks: () => [{ stop: () => { cam.stops++; } }] }; } };
   const win = {
     document: doc, I18N: i18n, Theme: theme, Auth, Ticket, Icons, fetch, FormData: FormDataFake, localStorage: local, sessionStorage: session, navigator,
+    Shop: opts.shop === null ? undefined : Shop,
     isSecureContext: opts.secure === undefined ? true : opts.secure, location: { search: opts.search || "", protocol: "http:", origin: "http://app", href: "", pathname: "/ui/identify.html", hash: "",
               replace(u) { win.redirects.push(u); } }, redirects: [],
     addEventListener(type, fn) { (win._ev[type] = win._ev[type] || []).push(fn); }, _ev: {}, matchMedia: () => ({ matches: false })
@@ -83,6 +88,9 @@ function boot(opts) {
     kind: () => $("ticket").getAttribute("data-state"),
     stage: () => $("stage").getAttribute("data-state"),
     identifyCalls: () => calls.filter((c) => /catalog\/identify(\?|$)/.test(c.url)),
+    relatedCalls: () => calls.filter((c) => /public\/related\//.test(c.url)).map((c) => c.url),
+    recs: () => $("recsHost"),
+    recNames: () => $("recsHost").byClass("shoplist__name").map((n) => n.textContent),
     hist: () => $("histList").children.map((li) => li.children[0].textContent),
     byText: (text) => $("ticket").byTag("button").find((b) => b.textContent.includes(text)),
     file: async (name) => { const input = $("fileInput"); input.files = [{ name: name || "a.jpg", size: 10, type: "image/jpeg" }]; input.dispatch("change"); await sleep(25); await flush(); },
@@ -133,14 +141,14 @@ async function withPage(opts, fn) { const s = boot(opts); try { await s.ready();
     for (const k of keys) for (const lang of ["ru", "uz", "en"]) assert.ok(Object.prototype.hasOwnProperty.call(DICTS[lang], k), `нет ключа «${k}» в ${lang}`);
   });
 
-  await test("стили: у каждого класса страницы и identify.js есть правило в ui.css; значки страницы существуют", async () => {
+  await test("стили: у каждого класса страницы и identify.js есть правило в ui.css или shop.css; значки страницы существуют", async () => {
     const classes = new Set();
     for (const m of HTML.matchAll(/\bclass="([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => classes.add(c));
     for (const m of SCRIPT.matchAll(/className = [^"]*"([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => classes.add(c));
     for (const m of SCRIPT.matchAll(/\.className = "([^"]+)"/g)) m[1].split(/\s+/).forEach((c) => classes.add(c));
     classes.delete("");
     const missing = [...classes].filter((c) => !new RegExp("\\." + c.replace(/[-_]/g, "[-_]") + "(?![\\w-])").test(CSS));
-    assert.deepStrictEqual(missing, [], "нет правила в ui.css: " + missing.join(", "));
+    assert.deepStrictEqual(missing, [], "нет правила в ui.css / shop.css: " + missing.join(", "));
     for (const m of HTML.matchAll(/data-icon="([^"]+)"/g)) assert.ok(Icons.has(m[1]), "нет значка " + m[1]);
     for (const n of ["x", "viewfinder", "camera", "moon", "sun", "monitor"]) assert.ok(Icons.has(n), "нет значка " + n);
   });
@@ -473,6 +481,121 @@ async function withPage(opts, fn) { const s = boot(opts); try { await s.ready();
     await withPage({ answer: r, patch: () => { throw new Error("offline"); } }, async (s) => { await s.file(); await s.click("linkBtn"); assert.ok(s.$("resError").textContent.includes("Нет связи с сервером") && s.shown("linkBtn")); });
     await withPage({ answer: r, me: ME_MERCH }, async (s) => { await s.file(); assert.ok(!s.shown("linkBtn"), "без catalog:write привязывать нельзя"); });
     await withPage({ answer: Object.assign(UNCERTAIN(COLA, LIME), { barcode: { code: "4780001234562", known: false } }) }, async (s) => { await s.file(); assert.ok(!s.shown("linkBtn"), "только к УВЕРЕННО узнанному товару"); });
+  });
+
+  // ============================================================ похожие товары под карточкой
+  // Плитки и запрос — общие со страницами покупателя (frontend/shop.js, GET /api/v1/public/related/{id}); второго способа рисовать нет.
+  const FANTA = { ref: "p-fanta", name: "Фанта 0,5 л", brand: "Fanta", category: "Напитки", price: 8500, price_demo: true,
+                  has_photo: false, details: { net_content: "0,5 л", country: "Узбекистан" } };
+  const CHIPS = { ref: "p-chips", name: "Чипсы Lay's", brand: "Lay's", category: "Снеки", has_photo: false, details: {} };
+  const RELATED = () => json(200, { similar: [FANTA], together: [CHIPS] });
+
+  await test("похожие товары: страница подключает shop.css и shop.js (раньше identify.js), на странице есть пустой блок #recsHost", async () => {
+    const scripts = [...HTML.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(scripts.indexOf("shop.js") !== -1 && scripts.indexOf("shop.js") < scripts.indexOf("identify.js"), "shop.js — раньше identify.js");
+    assert.ok(HTML.includes('href="shop.css"'), "плитки похожих товаров лежат в shop.css");
+    assert.ok(/<section class="recs" id="recsHost" hidden><\/section>/.test(HTML), "блок похожих товаров пустой и скрытый");
+    const s = boot({ token: null });
+    assert.ok(!s.shown("recsHost"), "#recsHost скрыт до нужды");
+  });
+
+  await test("похожие товары: товар узнан — внизу «С этим смотрят», потом «Похожие товары»; спрашивается /public/related/{id} один раз", async () => {
+    await withPage({ answer: MATCHED(COLA), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.deepStrictEqual(s.relatedCalls(), ["/api/v1/public/related/p-cola"], "адрес похожих — по номеру узнанного товара");
+      assert.strictEqual(s.recs().hidden, false, "блок похожих показан");
+      const text = s.recs().textContent;
+      assert.ok(text.includes("С этим смотрят") && text.includes("Похожие товары"));
+      assert.ok(text.indexOf("С этим смотрят") < text.indexOf("Похожие товары"), "сначала «с этим смотрят», потом «похожие»");
+      assert.deepStrictEqual(s.recNames(), ["Чипсы Lay's", "Фанта 0,5 л"]);
+      assert.strictEqual(s.recs().byClass("shoplist__item").length, 2);
+      await s.file();                                   // тот же товар сняли снова — лишнего запроса нет
+      assert.strictEqual(s.relatedCalls().length, 1);
+    });
+  });
+
+  await test("похожие товары: товар не узнан (не нашла, «может быть», пустой каталог, ошибка) — ничего не спрашивается и блока нет", async () => {
+    for (const answer of [UNKNOWN, EMPTY, UNCERTAIN(COLA, LIME)]) {
+      await withPage({ answer, related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+        await s.file();
+        assert.deepStrictEqual(s.relatedCalls(), [], "похожие — только у уверенно узнанного товара");
+        assert.ok(s.recs().hidden !== false, "блока похожих нет");
+      });
+    }
+    await withPage({ answer: json(500, { detail: "" }), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.deepStrictEqual(s.relatedCalls(), []);
+      assert.ok(s.recs().hidden !== false);
+    });
+  });
+
+  await test("похожие товары: пусто в ответе или ответ не пришёл — блока нет, страница работает", async () => {
+    await withPage({ answer: MATCHED(COLA), related: () => json(200, { similar: [], together: [] }), tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.strictEqual(s.recs().hidden, true, "похожих не нашлось — блока нет");
+      assert.ok(s.ticket().includes("Кола 0,5 л"), "карточка товара на месте");
+    });
+    await withPage({ answer: MATCHED(COLA), related: () => { throw new Error("offline"); }, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.ok(s.recs().hidden !== false && s.errors.length === 0, "нет связи — молча без похожих");
+      assert.ok(!s.shown("resError"), "о похожих товарах человеку не сообщаем: это не ошибка снимка");
+    });
+  });
+
+  await test("похожие товары: нажали плитку — она становится карточкой со своими сведениями, спрашиваются её похожие, в историю не попадает", async () => {
+    await withPage({ answer: MATCHED(COLA), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.deepStrictEqual(s.hist(), ["Кола 0,5 л"]);
+      s.recs().byClass("shoplist__item")[1].click();            // «Фанта 0,5 л» из «Похожих товаров»
+      await flush();
+      assert.ok(s.ticket().includes("Фанта 0,5 л"), "карточка сменилась на выбранный товар");
+      assert.ok(s.ticket().includes("0,5 л") && s.ticket().includes("Узбекистан"), "сведения товара — с подписями");
+      assert.deepStrictEqual(s.hist(), ["Кола 0,5 л"], "в «что уже показывали» попадают только снимки");
+      assert.deepStrictEqual(s.relatedCalls(), ["/api/v1/public/related/p-cola", "/api/v1/public/related/p-fanta"]);
+    });
+  });
+
+  await test("похожие товары: заголовки и подписи — на всех четырёх языках, меняются сразу", async () => {
+    const WORDS = { ru: ["С этим смотрят", "Похожие товары"], uz: ["Bu bilan birga koʻrishadi", "Oʻxshash tovarlar"],
+                    "uz-Cyrl": ["Бу билан бирга кўришади", "Ўхшаш товарлар"], en: ["People also look at", "Similar products"] };
+    for (const lang of Object.keys(ALL_DICTS)) {
+      assert.ok(ALL_DICTS[lang]["shop.recs_similar"] && ALL_DICTS[lang]["shop.recs_together"], "нет перевода заголовков в " + lang);
+      assert.ok(ALL_DICTS[lang]["card.net_content"] && ALL_DICTS[lang]["card.country"], "нет перевода подписей сведений в " + lang);
+    }
+    await withPage({ answer: MATCHED(COLA), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      for (const lang of Object.keys(ALL_DICTS)) {
+        s.i18n.setLang(lang);
+        await flush();
+        const text = s.recs().textContent;
+        for (const w of WORDS[lang]) assert.ok(text.includes(w), `нет «${w}» на языке ${lang}`);
+        assert.ok(text.includes("Фанта 0,5 л"), "названия товаров не переводятся");
+      }
+    });
+  });
+
+  await test("похожие товары: shop.js не подключён — страница работает как прежде, похожих просто нет", async () => {
+    await withPage({ answer: MATCHED(COLA), related: RELATED, shop: null, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.deepStrictEqual(s.relatedCalls(), []);
+      assert.ok(s.recs().hidden !== false && s.errors.length === 0);
+      assert.ok(s.ticket().includes("Кола 0,5 л"));
+    });
+  });
+
+  await test("примерная цена подписана и на экране продавца: и у узнанного товара, и на плитке похожего", async () => {
+    await withPage({ answer: MATCHED(Object.assign({}, COLA, { price_demo: true })), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.ok(s.ticket().includes("примерная"), "у примерной цены должна быть подпись: " + s.ticket());
+      assert.ok(s.recs().textContent.includes("(примерная)"), "на плитке похожего товара цена тоже подписана");
+      s.recs().byClass("shoplist__item")[1].click();            // «Фанта 0,5 л» — цена у неё примерная
+      await flush();
+      assert.ok(s.ticket().includes("примерная"));
+    });
+    await withPage({ answer: MATCHED(COLA), related: RELATED, tuning: { tickMs: 100000 } }, async (s) => {
+      await s.file();
+      assert.ok(!s.ticket().includes("примерная"), "цену магазина подписывать нельзя");
+    });
   });
 
   // ============================================================ тема и меню

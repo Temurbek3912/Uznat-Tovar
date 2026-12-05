@@ -207,7 +207,7 @@ def test_shop_card_fields_admin_only_saved_audited_and_expiry_refused(env):
     assert env.client.put(path, json={"fields": ["price"]}, headers=H(env, "merch")).status_code == 403
     admin = H(env)
     body = env.client.get(path, headers=admin).json()
-    assert body["fields"] == body["default"] == ["price", "net_content", "manufacturer", "country", "in_stock"]
+    assert body["fields"] == body["default"] == body["available"]      # магазин ничего не выбирал — показываются все заполненные поля
     assert body["available"] == ["price", "net_content", "manufacturer", "country", "in_stock", "ingredients", "description"]
     assert body["always"] == ["name", "brand", "category"] and "никогда" in body["expiry_note"]
     saved = env.client.put(path, json={"fields": ["description", "price"]}, headers=admin)

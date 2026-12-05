@@ -5,7 +5,10 @@
 
     python -m scripts.enrich_open_catalog                       # скачать недостающее и показать, что изменится (база не меняется)
     python -m scripts.enrich_open_catalog --apply               # записать в базу
-    python -m scripts.enrich_open_catalog --apply --demo-prices # и ПРИМЕРНЫЕ цены + «в наличии» — ТОЛЬКО для тестового каталога
+    python -m scripts.enrich_open_catalog --apply --demo-prices # и ПРИМЕРНЫЕ цены (товар помечается price_is_demo, карточка
+                                                                # подписывает такую цену «примерная»): настоящих цен в базах нет
+
+«Есть в наличии» программа не выдумывает: наличие знает только магазин, поэтому поле остаётся пустым и в карточке его нет.
 
 Наружу уходит только номер штрихкода. Ответы баз сохраняются в --cache (повторный запуск их не скачивает).
 Перед --apply сделайте копию базы: python scripts/backup_db.py.
@@ -63,12 +66,10 @@ def plan_changes(product, code: str, p: dict, demo_prices: bool) -> dict:
     brand = (getattr(product, "brand", "") or "").strip()
     if not (product.manufacturer or "").strip() and "manufacturer" not in changes and brand and brand != "Не указан":
         changes["manufacturer"] = brand                     # производитель неизвестен — хотя бы марка
-    if demo_prices:
-        if product.expected_price is None:
-            net = changes.get("net_content") or product.net_content or ""
-            changes["expected_price"] = float(opd.demo_price(category, net, code or product.sku))
-        if product.in_stock is None:
-            changes["in_stock"] = True
+    if demo_prices and product.expected_price is None:
+        net = changes.get("net_content") or product.net_content or ""
+        changes["expected_price"] = float(opd.demo_price(category, net, code or product.sku))
+        changes["price_is_demo"] = True      # карточка обязана подписать такую цену «примерная» (решение владельца 05.12.2026)
     return changes
 
 

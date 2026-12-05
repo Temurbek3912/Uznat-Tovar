@@ -33,13 +33,15 @@ class ProductInfo:
     name: str
     brand: str = ""
     expected_price: float | None = None
+    price_demo: bool = False                  # цену поставила программа для показа, а не магазин: ценник подпишет её
 
 
 Lookup = Callable[[list[str]], Mapping[str, ProductInfo]]
 
 
 def _as_product(info: ProductInfo, score: float) -> dict:
-    return {"id": info.id, "name": info.name, "brand": info.brand, "expected_price": info.expected_price, "score": round(float(score), 3)}
+    return {"id": info.id, "name": info.name, "brand": info.brand, "expected_price": info.expected_price,
+            "price_demo": info.price_demo, "score": round(float(score), 3)}
 
 
 def _ranked_existing(vector: np.ndarray, matcher, lookup: Lookup) -> tuple[list[tuple[str, float]], dict, bool]:

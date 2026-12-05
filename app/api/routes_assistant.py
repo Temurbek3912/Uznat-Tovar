@@ -193,6 +193,8 @@ def _act_bulk(db: Session, user: CurrentUser, action: dict) -> dict:
             if before == after:
                 continue
             setattr(product, column, after)
+            if field == "price":
+                product.price_is_demo = False                       # цену поставил магазин — отметка «примерная» снимается
             routes_catalog._bump(product)                           # noqa: SLF001
             if field == "status":
                 audit.record(db, routes_catalog._STATUS_ACTIONS[after], actor=actor, target_type="product",  # noqa: SLF001

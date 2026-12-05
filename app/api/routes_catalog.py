@@ -503,6 +503,8 @@ def update_product(
             changes["expected_price"] = None
         elif body.expected_price is not None:
             changes["expected_price"] = parse_price(body.expected_price)
+        if "expected_price" in changes and product.price_is_demo:
+            changes["price_is_demo"] = False       # цену поставил магазин — отметка «примерная» снимается
         for code in shop_card.TEXT_FIELDS:
             value = getattr(body, code)
             if value is not None:
@@ -810,7 +812,8 @@ def run_identify(db: Session, data: bytes, lang: str = "ru", *, learn: bool = Fa
         owner = owners.get(code)
         product = db.get(Product, owner[0]) if owner else None
         if product is not None and product.status != PRODUCT_ARCHIVED:      # товар в архиве — как будто его нет в базе
-            info = {"id": product.id, "name": product.name, "brand": product.brand, "expected_price": product.expected_price, "score": 1.0}
+            info = {"id": product.id, "name": product.name, "brand": product.brand, "expected_price": product.expected_price,
+                    "price_demo": bool(product.price_is_demo), "score": 1.0}
             return {"status": "matched", "by": "barcode", "product": info, "score": 1.0, "candidates": [info], "demo_mode": False,
                     "barcode": {"code": code, "known": True}}
 

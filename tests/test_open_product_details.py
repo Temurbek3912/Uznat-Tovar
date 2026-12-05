@@ -57,7 +57,8 @@ def test_plan_changes_fills_only_empty_fields_and_prices_only_on_request():
     ch = enrich.plan_changes(product, "4780000000001", off, demo_prices=False)
     assert ch == {"category": "Напитки", "net_content": "1 л", "manufacturer": "Bliss", "ingredients": "Сок яблочный, вода"}
     ch = enrich.plan_changes(product, "4780000000001", off, demo_prices=True)
-    assert ch["expected_price"] > 0 and ch["in_stock"] is True and "country" not in ch
+    # цена примерная — товар помечается, чтобы карточка её подписала; «в наличии» программа не выдумывает
+    assert ch["expected_price"] > 0 and ch["price_is_demo"] is True and "in_stock" not in ch and "country" not in ch
     product.expected_price, product.in_stock = 12_000.0, False
     assert "expected_price" not in enrich.plan_changes(product, "4780000000001", off, demo_prices=True)
 

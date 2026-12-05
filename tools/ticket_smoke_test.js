@@ -71,6 +71,21 @@ const byText = (host, text) => buttons(host).find((b) => b.textContent.includes(
     assert.strictEqual(s.host.byClass("ticket__amount")[0].textContent, "0");
   });
 
+  await test("примерная цена подписана: price_demo — рядом с ценой написано, что её поставила программа; у обычной цены подписи нет", async () => {
+    for (const [lang, word] of [["ru", "примерная"], ["uz", "taxminiy"], ["en", "Example price"]]) {
+      const s = setup(lang);
+      s.render({ state: "matched", product: Object.assign({}, PRODUCT, { price_demo: true }) });
+      const note = s.host.byClass("ticket__price-note");
+      assert.strictEqual(note.length, 1, lang + ": нет подписи у примерной цены");
+      assert.ok(note[0].textContent.includes(word), lang + ": подпись не на своём языке: " + note[0].textContent);
+      s.render({ state: "matched", product: PRODUCT });
+      assert.strictEqual(s.host.byClass("ticket__price-note").length, 0, "у цены магазина подписи быть не должно");
+    }
+    const s = setup("ru");                       // цены нет вовсе — подписывать нечего
+    s.render({ state: "matched", product: Object.assign({}, PRODUCT, { expected_price: null, price_demo: true }) });
+    assert.strictEqual(s.host.byClass("ticket__price-note").length, 0);
+  });
+
   await test("кнопка найденного товара вызывает нужное действие: «Не тот товар»", async () => {
     const s = setup("ru"); s.render({ state: "matched", product: PRODUCT });
     byText(s.host, "Не тот товар").click();

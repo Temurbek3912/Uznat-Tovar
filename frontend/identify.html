@@ -14,6 +14,7 @@
 <title data-i18n="app.name">Узнать товар</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="shop.css">
 <script src="theme.js"></script>
 <script src="theme-apply.js"></script>
 </head>
@@ -67,6 +68,8 @@
             <button type="button" class="btn btn--secondary" id="linkBtn" hidden></button>
           </div>
           <p class="notice notice--danger" id="resError" role="alert" hidden></p>
+          <!-- Похожие товары под карточкой узнанного товара: рисует Shop.helpers.renderRelated (как на страницах покупателя). -->
+          <section class="recs" id="recsHost" hidden></section>
           <section class="history">
             <h2 class="section-title" data-i18n="identify.history">Что уже показывали</h2>
             <ul class="hist" id="histList"></ul>
@@ -90,6 +93,7 @@
 <script src="icons.js"></script>
 <script src="auth.js"></script>
 <script src="ticket.js"></script>
+<script src="shop.js"></script>
 <script src="identify.js"></script>
 <script src="shell.js"></script>
 <script src="boot.js" data-start="Identify"></script>

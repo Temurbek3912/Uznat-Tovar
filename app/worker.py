@@ -742,7 +742,8 @@ def identify_product_task(self, ref: str) -> dict:
 
         def lookup(ids: list[str]) -> dict:
             rows = db.query(Product).filter(Product.id.in_(ids), Product.status != PRODUCT_ARCHIVED).all()
-            return {r.id: ProductInfo(id=r.id, name=r.name, brand=r.brand, expected_price=r.expected_price) for r in rows}
+            return {r.id: ProductInfo(id=r.id, name=r.name, brand=r.brand, expected_price=r.expected_price,
+                                      price_demo=bool(r.price_is_demo)) for r in rows}
 
         _refresh_index()
         _refresh_exclusions(db)

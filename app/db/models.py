@@ -88,6 +88,8 @@ class Product(Base):
     ingredients: Mapped[str | None] = mapped_column(Text, nullable=True)         # состав
     description: Mapped[str | None] = mapped_column(Text, nullable=True)         # описание
     in_stock: Mapped[bool | None] = mapped_column(Boolean, nullable=True)        # есть в наличии; NULL — не указано
+    # Миграция 0013: цену поставила программа для показа, а не магазин — в карточке рядом с ней пишется, что она примерная.
+    price_is_demo: Mapped[bool | None] = mapped_column(Boolean, nullable=True)   # NULL/False — цена магазина (или цены нет)
 
 
 class ProductBarcodeORM(Base):

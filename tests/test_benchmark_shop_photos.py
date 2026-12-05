@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from app.core.schemas import DetectionStatus
 from app.pipeline.matcher import MatchResult
 from ml.benchmark_shop_photos import (FOREIGN_HONEST, FOREIGN_MAYBE, FOREIGN_WRONG, bootstrap_share, is_yes,
-                                      judge_foreign, read_labels)
+                                      judge_foreign, read_etalony, read_labels)
 
 LABELS_HEAD = "product_key,photos,example_file,product_id,foreign,note\n"
 PHOTOS_HEAD = "file,group,product_key,model_name,model_brand,model_volume,readable\n"
@@ -71,6 +72,29 @@ def test_foreign_wins_over_a_filled_product_id(tmp_path):
 def test_is_yes_understands_the_words_a_person_writes():
     assert is_yes("да") and is_yes(" ДА ") and is_yes("yes") and is_yes("1")
     assert not is_yes("") and not is_yes("нет") and not is_yes("no")
+
+
+# ------------------------------------------------------------- кадры, ушедшие в эталоны
+
+
+def test_etalon_frames_are_read_from_the_file_column(tmp_path):
+    """Кадры, которые легли в каталог эталонами, замер должен пропускать: иначе кадр сравнивается сам с собой."""
+    path = tmp_path / "etalony.csv"
+    path.write_text("sku,file,frame\nSHOP-1,a.jpg,1\nSHOP-1, b.jpg ,2\nSHOP-2,,3\n", encoding="utf-8")
+    assert read_etalony(path) == {"a.jpg", "b.jpg"}
+
+
+def test_etalon_list_without_a_file_column_stops_the_measurement(tmp_path):
+    """Молча считать весь набор нельзя: цифры вышли бы завышенными, и никто бы этого не увидел."""
+    path = tmp_path / "etalony.csv"
+    path.write_text("sku,kadr\nSHOP-1,a.jpg\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        read_etalony(path)
+
+
+def test_a_missing_etalon_list_stops_the_measurement(tmp_path):
+    with pytest.raises(SystemExit):
+        read_etalony(tmp_path / "нет-такого.csv")
 
 
 # ------------------------------------------------------------------ «чужие» товары

@@ -544,7 +544,7 @@ def format_catalog_report(rep: CatalogReport, confusable_threshold: float = CONF
     if rep.worst:
         lines.append("Хуже всего отделяются: " + ", ".join(f"{s} ({a:.0%})" for s, a in rep.worst))
     if rep.confusable:
-        lines.append(f"Похожие товары (сходство фото ≥ {confusable_threshold:.2f}) — система будет сомневаться между ними и слать в ревью:")
+        lines.append(f"Похожие товары (сходство фото от {confusable_threshold:.2f}) — система будет сомневаться между ними и слать в ревью:")
         lines += [f"  {a}  ~  {b}   ({sc:.3f})" for a, b, sc in rep.confusable]
         lines.append("Совет: добавьте для этих товаров фото с ракурсами, где видно отличие (вкус, объём, цвет крышки), и включите "
                      "правило запаса margin_threshold (docs/pilot_plan.md).")

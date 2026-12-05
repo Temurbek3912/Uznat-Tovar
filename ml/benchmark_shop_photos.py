@@ -77,6 +77,18 @@ def read_labels(razbor: Path) -> tuple[dict[str, str], dict[str, bool], dict[str
     return product_of, foreign_of, key_of
 
 
+def read_etalony(path: Path) -> set[str]:
+    """CSV с колонкой file — кадры, которые УЖЕ лежат в каталоге как эталонные фото. Их нельзя считать:
+    программа сравнивала бы кадр сам с собой. Замер их пропускает."""
+    if not path.is_file():
+        raise SystemExit(f"Нет списка эталонных кадров: {path}")
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        reader = csv.DictReader(fh)
+        if not reader.fieldnames or "file" not in reader.fieldnames:
+            raise SystemExit(f"В {path} нет колонки «file»")
+        return {row["file"].strip() for row in reader if (row.get("file") or "").strip()}
+
+
 def read_shop_vectors(razbor: Path) -> tuple[list[str], np.ndarray, str]:
     path = razbor / "vectors.npz"
     if not path.is_file():
@@ -149,11 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--index-ids", default="data/lite/index/catalog.faiss.ids.json", help="паспорт рабочего индекса")
     ap.add_argument("--boot", type=int, default=2000, help="сколько раз пересобирать выборку для интервала")
     ap.add_argument("--csv", default="", help="куда выписать исход каждого кадра (необязательно)")
+    ap.add_argument("--etalony", default="",
+                    help="CSV с колонкой file: кадры, уже лежащие в каталоге эталонами — они из замера исключаются")
     ap.add_argument("--allow-other-model", action="store_true",
                     help="не останавливаться, если отпечатки снимков считала другая версия модели (нечестно)")
     args = ap.parse_args(argv)
 
     razbor = Path(args.razbor)
+    etalony = read_etalony(Path(args.etalony)) if args.etalony else set()
     product_of, foreign_of, key_of = read_labels(razbor)
     files, vectors, shop_version = read_shop_vectors(razbor)
     index_of = {f: i for i, f in enumerate(files)}
@@ -185,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[dict] = []
     missing_products: set[str] = set()
     for file in files:
+        if file in etalony:                       # кадр сам лежит в каталоге: считать его — обманывать себя
+            continue
         vector = vectors[index_of[file]]
         if file in foreign_of:
             outcome = judge_foreign(matcher, vector)
@@ -205,8 +222,11 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Версия модели: {version}")
     print(f"Каталог поиска: товаров {len(catalog)}, эталонных фото {sum(len(v) for v in catalog.values())}")
+    skipped_etalony = sum(1 for f in files if f in etalony)
     print(f"Снимков магазина: {len(files)}; размечено товаром каталога {len(known)}, «чужих» {len(alien)}, "
-          f"без разметки {len(files) - len(known) - len(alien)}")
+          f"без разметки {len(files) - len(known) - len(alien) - skipped_etalony}")
+    if skipped_etalony:
+        print(f"Из замера исключено {skipped_etalony} кадров: они лежат в каталоге как эталонные фото")
     print(f"Порог «узнан»: {settings.matcher.match_threshold}; «не узнал»: {settings.matcher.unknown_threshold}; "
           f"запас: {settings.matcher.margin_threshold}; двойник: {settings.matcher.twin_threshold}")
     if missing_products:

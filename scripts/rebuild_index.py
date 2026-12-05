@@ -47,6 +47,9 @@ def main(argv: list[str] | None = None, out=print, settings=None, resolve_path=N
     ap.add_argument("--compute-missing", action="store_true", help="векторы фото без кэша посчитать моделью (загрузит её)")
     ap.add_argument("--allow-missing", action="store_true", help="разрешить новый индекс без части векторов текущего")
     ap.add_argument("--output-index", help="записать новый индекс в другой путь (рабочий не трогается)")
+    ap.add_argument("--no-backfill", action="store_true",
+                    help="не возвращать в базу фото, записи о которых в ней нет, но вектор остался в прежнем индексе "
+                         "(нужно после удаления фото: scripts/find_bad_photos.py apply --apply)")
     args = ap.parse_args(argv)
 
     from app.db.models import Product                                               # noqa: PLC0415
@@ -102,7 +105,8 @@ def main(argv: list[str] | None = None, out=print, settings=None, resolve_path=N
         products = set(product_skus)
         # сначала записи о фото, которых в базе ещё нет (папка загрузок, импорт из индекса), и векторы индекса известной
         # модели — в кэш (как register_photos); при просмотре — только подсчёт
-        bf = P.backfill(registry, product_skus, uploads_root(resolve_path(settings.media_root)), index=current,
+        bf = P.backfill(registry, product_skus, uploads_root(resolve_path(settings.media_root)),
+                        index=None if args.no_backfill else current,
                         folder_of=folder_name, list_photos=list_photo_files, upload_ref=upload_ref, apply=args.apply)
         if not args.apply and (bf.uploads_registered or bf.import_registered or bf.vectors_cached):
             out(f"Ещё не записаны в базу: фото {bf.uploads_registered + bf.import_registered}, векторов индекса в кэш "

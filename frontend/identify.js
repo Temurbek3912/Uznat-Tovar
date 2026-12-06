@@ -206,6 +206,16 @@
       setTicket({ state: "matched", product: candidate });
       pushHistory({ status: "matched", product: candidate });
       teach(candidate);
+      offerLink(candidate);
+    }
+    /* Продавец выбрал товар сам, а штрих-код с кадра прочитан и ни за кем не закреплён — предложить привязать его к
+       выбранному товару. Выбор человека не хуже уверенного узнавания: это он держит товар в руках. Покупателю (без права
+       писать в каталог) кнопка не показывается, как и раньше. */
+    function offerLink(candidate) {
+      if (!canAdd || linkedDone || !barcodeInfo || barcodeInfo.known) return;
+      if (!candidate || !candidate.id || !candidate.name) return;
+      linkTarget = { id: candidate.id, name: candidate.name, code: barcodeInfo.code };
+      renderBarcode();
     }
     /* Продавец нажал верный товар среди кандидатов «похоже» — программа запоминает этот ракурс и в следующий раз узнаёт его
        уверенно. На сервер уходит только номер подсказки: сам снимок нигде не сохраняется (решение владельца 05.12.2026).

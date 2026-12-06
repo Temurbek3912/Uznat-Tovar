@@ -480,7 +480,32 @@ async function withPage(opts, fn) { const s = boot(opts); try { await s.ready();
     });
     await withPage({ answer: r, patch: () => { throw new Error("offline"); } }, async (s) => { await s.file(); await s.click("linkBtn"); assert.ok(s.$("resError").textContent.includes("Нет связи с сервером") && s.shown("linkBtn")); });
     await withPage({ answer: r, me: ME_MERCH }, async (s) => { await s.file(); assert.ok(!s.shown("linkBtn"), "без catalog:write привязывать нельзя"); });
-    await withPage({ answer: Object.assign(UNCERTAIN(COLA, LIME), { barcode: { code: "4780001234562", known: false } }) }, async (s) => { await s.file(); assert.ok(!s.shown("linkBtn"), "только к УВЕРЕННО узнанному товару"); });
+    await withPage({ answer: Object.assign(UNCERTAIN(COLA, LIME), { barcode: { code: "4780001234562", known: false } }) }, async (s) => { await s.file(); assert.ok(!s.shown("linkBtn"), "пока продавец не выбрал товар — привязывать не к чему"); });
+  });
+
+  await test("«похоже» и код ничейный: продавец выбрал товар из списка — предложено привязать код к нему; покупателю кнопки нет", async () => {
+    const r = Object.assign(UNCERTAIN(COLA, LIME), { barcode: { code: "4780001234562", known: false } });
+    await withPage({ answer: r }, async (s) => {
+      await s.file(); assert.ok(!s.shown("linkBtn"), "до выбора кнопки нет");
+      s.$("ticket").byClass("cand")[1].click();
+      assert.ok(s.shown("linkBtn") && s.$("linkBtn").textContent === "Привязать этот штрих-код к «Лимонад лайм»");
+      await s.click("linkBtn");
+      const patch = s.calls.find((c) => c.opts.method === "PATCH");
+      assert.ok(patch.url.endsWith("/api/v1/catalog/products/p-lime")); assert.deepStrictEqual(JSON.parse(patch.opts.body), { add_barcode: "4780001234562" });
+      assert.ok(s.$("barcodeNote").textContent.startsWith("Готово: штрих-код 4780001234562 привязан к «Лимонад лайм»") && !s.shown("linkBtn"));
+    });
+    await withPage({ answer: r, me: ME_MERCH }, async (s) => {
+      await s.file(); s.$("ticket").byClass("cand")[1].click();
+      assert.ok(!s.shown("linkBtn"), "без catalog:write привязывать нельзя и после выбора");
+    });
+    await withPage({ answer: Object.assign(UNCERTAIN(COLA, LIME), { barcode: { code: "4780001234562", known: true } }) }, async (s) => {
+      await s.file(); s.$("ticket").byClass("cand")[1].click();
+      assert.ok(!s.shown("linkBtn"), "код уже за товаром — привязывать нечего");
+    });
+    await withPage({ answer: UNCERTAIN(COLA, LIME) }, async (s) => {
+      await s.file(); s.$("ticket").byClass("cand")[1].click();
+      assert.ok(!s.shown("linkBtn") && !s.shown("barcodeNote"), "кода на кадре не было — ничего не предлагаем");
+    });
   });
 
   // ============================================================ похожие товары под карточкой

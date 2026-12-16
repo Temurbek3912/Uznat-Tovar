@@ -1,0 +1,53 @@
+# Локальная конфигурация (пароли базы) — никогда не в репозиторий
+config/config.php
+
+# Логи и временные файлы
+storage/logs/*
+!storage/logs/.gitkeep
+storage/backups/
+
+# Загруженные фото: в репозитории только демо-файлы
+public/uploads/clients/*
+public/uploads/products/*
+!public/uploads/*/.gitkeep
+!public/uploads/*/demo_*.jpg
+# Логотип магазина (этап 6) — загружает владелец
+public/uploads/brand/
+# Фото клиентов — вне public/ (этап 5.5), отдаются только после входа
+storage/uploads/clients/*
+!storage/uploads/clients/.gitkeep
+!storage/uploads/clients/demo_*.jpg
+
+# Docker / локальная среда разработки
+docker/.env
+docker/data/
+
+# Номер версии кладёт сборка установщика (installer/build_installer.ps1) — в репозитории его нет,
+# иначе он быстро разъедется с настоящей версией сборки
+/version.txt
+
+# Сборка установщика
+installer/output/
+installer/build/
+installer/stage/
+installer/downloads/
+*.exe
+
+# Редакторы и ОС
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Замки фонового процесса бота
+storage/run/
+
+# Браузерный прогон (tests/e2e): зависимости ставит npm install
+node_modules/
+
+# Значок и название магазина для лаунчера Windows (этап 7.10) — создаёт программа
+storage/brand/
+
+# Доступ по сети: обмен с лаунчером Windows (этап 7.14)
+storage/net/

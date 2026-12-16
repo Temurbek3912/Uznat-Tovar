@@ -1,0 +1,52 @@
+/* Печатные формы ShopBase: чек, график платежей, договор (этап 4.6).
+   Подключается рядом с app.css; договор, отправляемый клиенту в Telegram, встраивает этот файл целиком
+   (SaleController::contractHtml), поэтому здесь только самодостаточные правила с запасными цветами. */
+/* ---------- Печатные формы: чек, график, договор (этап 4.6) ----------
+   Ширина документа — в миллиметрах по выбранной бумаге (<html data-paper>, assets/js/print-format.js):
+   58 мм и 80 мм — чековая лента, A4 — лист, «Авто» — во всю ширину бумаги принтера из окна печати. */
+.print-page { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 16px; background: var(--paper, #f6f3ef); min-height: 100vh; }
+.print-doc { background: #fff; color: #111; box-sizing: border-box; width: 80mm; max-width: 100%; padding: 5mm 5mm; font-size: 12.5px; line-height: 1.4;
+  border-radius: var(--radius-md, 10px); box-shadow: var(--shadow-md, 0 2px 10px rgba(0,0,0,.08)); }
+html[data-paper="58"] .print-doc { width: 58mm; padding: 2mm 2.5mm; font-size: 10.5px; }
+html[data-paper="80"] .print-doc { width: 80mm; padding: 3mm 4mm; font-size: 12px; }
+html[data-paper="a4"] .print-doc { width: 210mm; padding: 16mm 18mm; font-size: 13px; }
+.print-doc h2 { font-size: 1.25em; text-align: center; margin: 0 0 2px; }
+.print-doc .doc-logo { display: block; max-width: 45%; max-height: 22mm; margin: 0 auto 4px; object-fit: contain; }
+.print-doc .doc-shop { text-align: center; font-weight: 700; margin-bottom: 2px; }
+.print-doc h3 { font-size: 1.05em; margin: 1em 0 .4em; }
+.print-doc .doc-sub { text-align: center; color: #555; font-size: .9em; margin-bottom: 1em; }
+.print-doc table { width: 100%; border-collapse: collapse; }
+.print-doc td, .print-doc th { padding: 3px 2px; vertical-align: top; text-align: left; font-size: 1em; }
+.print-doc th { border-bottom: 1px solid #999; font-weight: 700; }
+.print-doc .num { text-align: right; white-space: nowrap; }
+.print-doc .doc-total td { border-top: 1px dashed #999; font-weight: 700; }
+.print-doc .doc-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 8mm; }
+.print-doc .doc-sign div { border-top: 1px solid #333; padding-top: 2px; font-size: .9em; color: #333; }
+html[data-paper="58"] .print-doc .doc-sign, html[data-paper="80"] .print-doc .doc-sign { grid-template-columns: 1fr; gap: 10mm; }
+.print-doc .doc-parties p { margin: 0 0 .5em; }
+.print-doc ol { padding-left: 1.2em; margin: .3em 0; }
+.print-doc li { margin-bottom: .3em; }
+.doc-draft { max-width: 210mm; }
+.print-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.print-bar-label { font-size: 13px; color: var(--ink-secondary, #666); }
+.print-bar .segmented label { cursor: pointer; }
+.print-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+@media print {
+  .print-page { padding: 0; background: #fff; min-height: 0; display: block; }
+  .print-doc { box-shadow: none; border-radius: 0; margin: 0 auto; }
+  html[data-paper="auto"] .print-doc { width: 100%; padding: 0; }
+}
+@media print {
+  html, body { background: #fff !important; }
+}
+/* Z-отчёт смены (этап 5.2): две колонки «что — сумма», помещается на ленту 58 мм. */
+.z-doc .z-lines { margin-bottom: .4em; }
+.z-doc .z-lines td { padding: 2px 0; }
+.z-doc .z-who td, .z-doc .z-who { color: #555; font-size: .9em; padding-top: 0; }
+.z-doc .z-zero td { color: #888; }
+.z-doc .z-alert td { color: #b00020; }
+.z-doc .z-moves td { border-bottom: 1px dotted #ccc; }
+.z-doc h3 { border-bottom: 1px solid #999; padding-bottom: 2px; }
+.z-doc td:first-child { overflow-wrap: anywhere; }
+/* Соседние числа не должны слипаться: «2» и «450 000» без отступа читаются как «2 450 000». */
+.print-doc td.num, .print-doc th.num { padding-left: 1.2em; }

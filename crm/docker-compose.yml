@@ -1,0 +1,63 @@
+# Локальная среда разработки: настоящие PHP 8.3 + MariaDB 10.11 (как в установщике).
+#   docker compose up -d --build     → программа на http://localhost:8080
+#   docker compose exec app php tests/run.php
+#   docker compose down -v           → удалить контейнеры И базу (начать с чистого листа)
+name: qarz-pro
+
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: qarz_pro
+      MARIADB_USER: qarz
+      MARIADB_PASSWORD: qarz
+      TZ: Asia/Tashkent
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci", "--default-time-zone=+05:00"]
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: ./docker
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      QARZ_CONFIG: /app/docker/config.docker.php
+      # Куда проброшен порт программы (см. ports ниже): одна переменная на проброс и на доверие. Пока это 127.0.0.1,
+      # запрос от шлюза сети Docker мог прийти только с этого компьютера — показываем имена сотрудников и PIN (7.13).
+      QARZ_PUBLISH_BIND: "${QARZ_PUBLISH_BIND:-127.0.0.1}"
+      QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"   # 1 — при создании пустой базы загрузить демо-данные; 0 — чистая база (мастер /setup)
+      TZ: Asia/Tashkent
+    ports:
+      # Менять адрес только через QARZ_PUBLISH_BIND, не здесь: для Docker все, кто пришёл снаружи, выглядят как шлюз.
+      - "${QARZ_PUBLISH_BIND:-127.0.0.1}:8080:8000"
+    volumes:
+      - .:/app
+
+  # Фоновый процесс Telegram-ботов (этап 4.3) — как в установленной программе, где его запускает лаунчер.
+  bot:
+    build: ./docker
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    environment:
+      QARZ_CONFIG: /app/docker/config.docker.php
+      TZ: Asia/Tashkent
+    command: ["php", "scripts/bot_worker.php"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - .:/app
+
+volumes:
+  db-data:

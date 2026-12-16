@@ -339,6 +339,8 @@
     "server.barcode_not_linked_unknown": "{code} штрих-коди боғланмади (база хатоси) — уни маҳсулот карточкасида қўшинг.",
     "server.concurrent_update": "Маҳсулотни ҳозиргина бошқа сўров ўзгартирди — саҳифани янгиланг ва қайта уриниб кўринг.",
     "server.product_duplicate": "«{name}» маҳсулоти каталогда аллақачон бор.",
+    "server.crm_integration_off": "CRM билан боғланиш ўчирилган: .env файлида CRM_INTEGRATION_TOKEN берилмаган.",
+    "server.crm_token_invalid": "CRM билан боғланиш калити нотўғри: у CRM_INTEGRATION_TOKEN билан бир хил бўлиши керак.",
     "server.delete_blocked": "Ўчириб бўлмайди: {reasons}",
     "server.frame_unreadable": "Кадр ўқилмайди — қайта уриниб кўринг.",
     "server.self_lockout": "Ўзингизни ўчириб ёки ролингизни пасайтириб бўлмайди — бошқа администратордан сўранг.",
@@ -1077,7 +1079,20 @@
     "group_name.beauty": "Гўзаллик ва саломатлик",
     "group_name.household": "Уй учун",
     "group_name.fashion": "Кийим, пойабзал, сумкалар",
-    "group_name.other": "Бошқалар"
+    "group_name.other": "Бошқалар",
+    "settings.sections": "Созламалар бўлимлари",
+    "settings.sec_general": "Умумий",
+    "settings.sec_security": "Кириш ва хавфсизлик",
+    "settings.sec_security_hint": "Ҳисоб, ПИН-код ва пароль, икки босқичли кириш ҳамда кирилган қурилмалар.",
+    "settings.sec_shop": "Дўкон",
+    "settings.sec_shop_hint": "Харидорлар дўкон саҳифасини ўз телефонида очиши учун QR-код.",
+    "settings.sec_backup": "Захира нусхалар",
+    "settings.sec_backup_hint": "Маҳсулотлар, расмлар ва ходимлар нусхалари: шу компьютерда ва Google Дискда.",
+    "settings.sec_ai": "Сунъий интеллект",
+    "settings.sec_ai_hint": "Google Гемини ўз моделга ёрдам беради: ёрдамчи ва аниқлаш аниқроқ жавоб беради.",
+    "settings.theme_hint": "Ёруғ ёки қоронғи — кўзга қайси бири қулай. Танлов шу қурилмада сақланади.",
+    "settings.identify_hint": "Аниқлаш саҳифасида камера қандай ишлайди.",
+    "settings.sessions_hint": "Ҳозир кирилган қурилмалар. Нотаниш қурилмани кўрсангиз — уни тугатинг."
   };
   if (typeof module === "object" && module.exports) module.exports = dict;
   if (root.I18N) root.I18N.add("uz-Cyrl", dict);

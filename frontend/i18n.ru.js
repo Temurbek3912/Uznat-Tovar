@@ -338,6 +338,8 @@
     "server.barcode_not_linked_unknown": "Штрих-код {code} не привязан (сбой базы) — добавьте его в карточке товара.",
     "server.concurrent_update": "Товар только что изменил другой запрос — обновите страницу и повторите.",
     "server.product_duplicate": "Товар «{name}» уже есть в каталоге.",
+    "server.crm_integration_off": "Связка с CRM выключена: в .env «Узнать товар» не задан CRM_INTEGRATION_TOKEN.",
+    "server.crm_token_invalid": "Неверный секрет связки с CRM: он должен совпадать с CRM_INTEGRATION_TOKEN.",
     "server.delete_blocked": "Удалить нельзя: {reasons}",
     "server.frame_unreadable": "Кадр не читается — попробуйте ещё раз.",
     "server.self_lockout": "Нельзя отключить себя или понизить собственную роль — попросите другого администратора.",
@@ -1076,7 +1078,20 @@
     "group_name.beauty": "Красота и здоровье",
     "group_name.household": "Для дома",
     "group_name.fashion": "Одежда, обувь, сумки",
-    "group_name.other": "Прочее"
+    "group_name.other": "Прочее",
+    "settings.sections": "Разделы настроек",
+    "settings.sec_general": "Общие",
+    "settings.sec_security": "Вход и безопасность",
+    "settings.sec_security_hint": "Учётная запись, ПИН-код и пароль, второй фактор и устройства, с которых выполнен вход.",
+    "settings.sec_shop": "Магазин",
+    "settings.sec_shop_hint": "QR-код, по которому покупатели открывают страницу магазина на своём телефоне.",
+    "settings.sec_backup": "Резервные копии",
+    "settings.sec_backup_hint": "Копии товаров, фото и сотрудников: на этом компьютере и в Google Диске.",
+    "settings.sec_ai": "ИИ-помощник",
+    "settings.sec_ai_hint": "Google Gemini в помощь своей модели: помощник и распознавание отвечают точнее.",
+    "settings.theme_hint": "Светлая или тёмная — как удобнее глазам. Выбор запоминается на этом устройстве.",
+    "settings.identify_hint": "Как ведёт себя камера на странице распознавания.",
+    "settings.sessions_hint": "Устройства, на которых сейчас открыт вход. Незнакомое устройство — завершите его сеанс."
   };
   if (root.I18N) root.I18N.add("ru", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

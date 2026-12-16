@@ -25,25 +25,52 @@
       <h1 class="topbar__title" data-i18n="nav.settings">Настройки</h1>
       <div class="topbar__tools"><span id="langHost"></span><button type="button" class="icon-btn" id="themeBtn"></button></div>
     </header>
-    <div class="area">
-      <p class="hint" data-i18n="settings.intro">Эти настройки сохраняются на этом устройстве и работают без входа.</p>
-      <section class="settings">
+    <div class="settings-layout">
+      <div class="settings-nav">
+        <div class="settings-nav__list" id="settingsTabs" role="tablist" aria-label="Разделы настроек" data-i18n-attr="aria-label:settings.sections">
+          <button class="settings-nav__tab" id="tab-general" type="button" role="tab" aria-selected="true" aria-controls="sec-general" tabindex="0" data-section-tab="general"><span data-icon="sliders"></span><span data-i18n="settings.sec_general">Общие</span></button>
+          <button class="settings-nav__tab" id="tab-security" type="button" role="tab" aria-selected="false" aria-controls="sec-security" tabindex="-1" data-section-tab="security"><span data-icon="shield"></span><span data-i18n="settings.sec_security">Вход и безопасность</span></button>
+          <button class="settings-nav__tab" id="tab-shop" type="button" role="tab" aria-selected="false" aria-controls="sec-shop" tabindex="-1" data-section-tab="shop" hidden><span data-icon="bag"></span><span data-i18n="settings.sec_shop">Магазин</span></button>
+          <button class="settings-nav__tab" id="tab-backup" type="button" role="tab" aria-selected="false" aria-controls="sec-backup" tabindex="-1" data-section-tab="backup" hidden><span data-icon="archive"></span><span data-i18n="settings.sec_backup">Резервные копии</span></button>
+          <button class="settings-nav__tab" id="tab-ai" type="button" role="tab" aria-selected="false" aria-controls="sec-ai" tabindex="-1" data-section-tab="ai" hidden><span data-icon="cpu"></span><span data-i18n="settings.sec_ai">ИИ-помощник</span></button>
+        </div>
+      </div>
+      <div class="settings">
+
+      <!-- Раздел «Общие»: работает без входа, хранится на этом устройстве -->
+      <section class="settings__panel" id="sec-general" role="tabpanel" aria-labelledby="tab-general" data-section="general">
+        <p class="settings__intro" data-i18n="settings.intro">Эти настройки сохраняются на этом устройстве и работают без входа.</p>
         <div class="settings__group">
-          <h2 class="ticket__title" data-i18n="lang.title">Язык</h2>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="lang.title">Язык</h2>
+            <p class="hint" data-i18n="settings.language_hint">Язык интерфейса.</p>
+          </div>
           <span id="langHost2"></span>
-          <p class="hint" data-i18n="settings.language_hint">Язык интерфейса.</p>
         </div>
         <div class="settings__group">
-          <h2 class="ticket__title" data-i18n="settings.theme">Тема оформления</h2>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="settings.theme">Тема оформления</h2>
+            <p class="hint" data-i18n="settings.theme_hint">Светлая или тёмная — как удобнее глазам. Выбор запоминается на этом устройстве.</p>
+          </div>
           <span class="lang-switch" id="themeHost"></span>
         </div>
         <div class="settings__group">
-          <h2 class="ticket__title" data-i18n="settings.identify">Страница «Узнать товар»</h2>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="settings.identify">Страница «Узнать товар»</h2>
+            <p class="hint" data-i18n="settings.identify_hint">Как ведёт себя камера на странице распознавания.</p>
+          </div>
           <label class="check"><input class="check__box" id="autoToggle" type="checkbox"><span data-i18n="identify.auto">Узнавать сама, когда я показываю новый товар</span></label>
         </div>
+      </section>
+
+      <!-- Раздел «Вход и безопасность»: учётная запись, ПИН-код, пароль для других устройств, второй фактор, коды восстановления, сеансы -->
+      <section class="settings__panel" id="sec-security" role="tabpanel" aria-labelledby="tab-security" data-section="security" hidden>
+        <p class="settings__intro" data-i18n="settings.sec_security_hint">Учётная запись, ПИН-код и пароль, второй фактор и устройства, с которых выполнен вход.</p>
         <div class="settings__group" id="accountGroup">
-          <h2 class="ticket__title" data-i18n="settings.account">Учётная запись</h2>
-          <p class="hint" data-i18n="settings.account_hint">Для владельца и администратора. После входа в меню появятся разделы по вашим правам.</p>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="settings.account">Учётная запись</h2>
+            <p class="hint" data-i18n="settings.account_hint">Для владельца и администратора. После входа в меню появятся разделы по вашим правам.</p>
+          </div>
           <form id="loginPanel" class="settings__form" hidden>
             <p class="notice notice--danger" id="loginError" role="alert" hidden></p>
             <button class="btn btn--primary" id="loginBtn" type="submit" data-i18n="login.submit">Войти</button>
@@ -61,68 +88,11 @@
             <div><button class="btn btn--secondary" id="logoutBtn" type="button" data-i18n="settings.sign_out">Выйти</button></div>
           </div>
         </div>
-        <div class="settings__group" id="customerQrGroup" hidden>
-          <h2 class="ticket__title" data-i18n="cqr.title">QR-код для покупателей</h2>
-          <p class="hint" id="cqrHint" role="status"></p>
-          <img class="mfa-qr cqr-img" id="cqrImg" alt="" width="240" height="240" hidden>
-          <p class="cqr-url" id="cqrUrl" hidden></p>
-          <p class="notice" id="cqrMsg" role="status" hidden></p>
-          <div><button class="btn btn--secondary" id="cqrPrintBtn" type="button" data-i18n="cqr.print" hidden>Скачать для печати</button></div>
-        </div>
-        <div class="settings__group" id="backupGroup" hidden>
-          <h2 class="ticket__title" data-i18n="bkp.title">Резервная копия</h2>
-          <p class="hint" data-i18n="bkp.hint">Раз в сутки программа сама сохраняет копию товаров, фото и сотрудников. Если компьютер сломается, данные можно вернуть.</p>
-          <p id="bkpLast" role="status"></p>
-          <ul class="bkp-places" id="bkpPlaces"></ul>
-          <p class="notice" id="bkpNoCloud" hidden></p>
-          <p class="notice notice--danger" id="bkpError" role="alert" hidden></p>
-          <p class="notice" id="bkpMsg" role="status" hidden></p>
-          <div><button class="btn btn--secondary" id="bkpNowBtn" type="button" data-i18n="bkp.now">Сделать копию сейчас</button></div>
-          <form class="settings__form" id="bkpDirForm" novalidate>
-            <h3 class="ticket__title" data-i18n="bkp.dir_title">Папка для копий на этом компьютере</h3>
-            <p class="notice" id="bkpDirFallback" role="alert" hidden></p>
-            <label class="field"><span class="field__label" data-i18n="bkp.dir_label">Папка (пусто — стандартная, в папке программы)</span><input class="input" id="bkpDir" type="text" autocomplete="off" spellcheck="false" maxlength="500" placeholder="D:\"></label>
-            <p class="hint" data-i18n="bkp.dir_drives">Нажмите на диск — или впишите свою папку. Флешка подойдёт, если она всегда вставлена.</p>
-            <div class="row" id="bkpDrives"></div>
-            <p class="hint" id="bkpDirHint"></p>
-            <p class="notice" id="bkpDirMsg" role="status" hidden></p>
-            <div class="row"><button class="btn btn--secondary" id="bkpDirSave" type="submit" data-i18n="bkp.dir_save">Сохранить папку</button><button class="btn btn--secondary" id="bkpDirReset" type="button" data-i18n="bkp.dir_reset" hidden>Вернуть стандартную</button></div>
-          </form>
-          <div class="settings__form" id="bkpGoogle" hidden>
-            <h3 class="ticket__title" data-i18n="bkp.g_title">Google Диск</h3>
-            <p id="bkpGState" role="status"></p>
-            <div id="bkpGWait" hidden>
-              <p class="hint" data-i18n="bkp.g_wait_hint">На этом компьютере или на своём телефоне откройте адрес ниже, введите код и войдите в Google-аккаунт магазина.</p>
-              <p><a id="bkpGLink" target="_blank" rel="noopener noreferrer">google.com/device</a></p>
-              <p class="bkp-code" id="bkpGCode" aria-live="polite"></p>
-              <p class="hint" data-i18n="bkp.g_waiting">Жду, когда вы войдёте…</p>
-            </div>
-            <p class="hint" id="bkpGProgress" role="status" hidden></p>
-            <p class="notice notice--danger" id="bkpGError" role="alert" hidden></p>
-            <p class="notice" id="bkpGMsg" role="status" hidden></p>
-            <div class="row"><button class="btn btn--primary" id="bkpGConnect" type="button" data-i18n="bkp.g_connect" hidden>Подключить Google Диск</button><button class="btn btn--secondary" id="bkpGCancel" type="button" data-i18n="bkp.g_cancel" hidden>Отмена</button><button class="btn btn--secondary" id="bkpGDisconnect" type="button" data-i18n="bkp.g_disconnect" hidden>Отключить Google Диск</button></div>
-          </div>
-          <p class="hint" data-i18n="bkp.restore_hint">Вернуть данные из копии: закройте программу и запустите «Восстановить из копии.bat» в папке программы.</p>
-        </div>
-        <div class="settings__group" id="geminiGroup" hidden>
-          <h2 class="ticket__title" data-i18n="gem.title">Глобальный ИИ (Google Gemini)</h2>
-          <p class="hint" data-i18n="gem.hint">Необязательно. Помощник и распознавание спрашивают одновременно свою модель и Gemini и берут лучший ответ. Без интернета или без ключа всё работает на своей модели.</p>
-          <p id="gemState" role="status"></p>
-          <p class="hint" id="gemUsage" hidden></p>
-          <form class="settings__form" id="gemKeyForm" novalidate>
-            <label class="field"><span class="field__label" data-i18n="gem.key_label">Ключ Gemini (бесплатно на aistudio.google.com → Get API key)</span><input class="input" id="gemKey" type="password" autocomplete="off" spellcheck="false" maxlength="300"></label>
-            <div class="row"><button class="btn btn--primary" id="gemKeySave" type="submit" data-i18n="gem.key_save">Сохранить ключ</button><button class="btn btn--secondary" id="gemKeyRemove" type="button" data-i18n="gem.key_remove" hidden>Удалить ключ</button></div>
-          </form>
-          <div id="gemOptions" hidden>
-            <label class="check"><input class="check__box" id="gemEnabled" type="checkbox"><span data-i18n="gem.enabled">Спрашивать Gemini</span></label>
-            <label class="check"><input class="check__box" id="gemPhotos" type="checkbox"><span data-i18n="gem.photos">Отправлять в Gemini фото товаров, которые показывают покупатели</span></label>
-            <p class="hint" data-i18n="gem.privacy">В Gemini уходят вопросы помощнику (с найденными данными каталога) и номер штрихкода неизвестного товара. Фото покупателей — только если включено выше.</p>
-          </div>
-          <p class="notice" id="gemMsg" role="status" hidden></p>
-        </div>
         <div class="settings__group" id="pinGroup" hidden>
-          <h2 class="ticket__title" data-i18n="pin.title">ПИН-код для входа на этом компьютере</h2>
-          <p class="hint" id="pinStatus" role="status"></p>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="pin.title">ПИН-код для входа на этом компьютере</h2>
+            <p class="hint" id="pinStatus" role="status"></p>
+          </div>
           <form id="pinForm" class="settings__form" novalidate>
             <label class="field" id="pinCurrentField"><span class="field__label" data-i18n="pin.current">Текущий ПИН-код</span><input class="input" id="pinCurrent" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
             <label class="field"><span class="field__label" data-i18n="signin.enter_new_pin">Новый ПИН-код</span><input class="input" id="pinNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
@@ -131,9 +101,11 @@
             <p class="notice" id="pinMsg" role="status" hidden></p>
             <button class="btn btn--primary" id="pinSaveBtn" type="submit" data-i18n="pin.save">Сохранить ПИН-код</button>
           </form>
-          <div id="pinPwBox" class="settings__form" hidden>
-            <h3 class="ticket__title" data-i18n="pinpw.title">Пароль для входа с других устройств</h3>
-            <p class="hint" data-i18n="pinpw.hint">ПИН-код работает только на этом компьютере. Чтобы входить с телефона или другого компьютера, задайте пароль. Его спросят там при входе.</p>
+          <div id="pinPwBox" class="settings__sub" hidden>
+            <div class="settings__head">
+              <h3 class="settings__subtitle" data-i18n="pinpw.title">Пароль для входа с других устройств</h3>
+              <p class="hint" data-i18n="pinpw.hint">ПИН-код работает только на этом компьютере. Чтобы входить с телефона или другого компьютера, задайте пароль. Его спросят там при входе.</p>
+            </div>
             <p class="notice" id="pinPwMsg" role="status" hidden></p>
             <div id="pinPwButtons"><button class="btn btn--secondary" id="pinPwOpenBtn" type="button" data-i18n="pinpw.open">Задать пароль</button></div>
             <form id="pinPwForm" class="settings__form" novalidate hidden>
@@ -145,14 +117,16 @@
           </div>
         </div>
         <div class="settings__group" id="securityGroup" hidden>
-          <h2 class="ticket__title" data-i18n="security.title">Безопасность входа</h2>
-          <p class="hint" data-i18n="security.mfa_hint">Второй фактор: после пароля программа спросит код из приложения на телефоне (Google Authenticator, Microsoft Authenticator, Яндекс Ключ и др.). Даже узнав пароль, чужой без телефона не войдёт.</p>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="security.title">Безопасность входа</h2>
+            <p class="hint" data-i18n="security.mfa_hint">Второй фактор: после пароля программа спросит код из приложения на телефоне (Google Authenticator, Microsoft Authenticator, Яндекс Ключ и др.). Даже узнав пароль, чужой без телефона не войдёт.</p>
+          </div>
           <div id="enrollPanel" class="settings__form" hidden>
             <p class="notice" data-i18n="security.enroll_hint">Вход администратора без второго фактора невозможен. Настройте его сейчас — это займёт минуту.</p>
             <div><button class="btn btn--primary" id="enrollStartBtn" type="button" data-i18n="security.enroll_start">Показать ключ</button></div>
           </div>
           <p class="notice" id="recoveryWarning" role="alert" hidden></p>
-          <p id="mfaStatus" role="status"></p>
+          <p class="settings__status" id="mfaStatus" role="status"></p>
           <p class="hint" id="mfaRequired" hidden data-i18n="security.mfa_required">Для администраторов второй фактор обязателен — выключить его нельзя.</p>
           <p class="hint" id="recoveryLeft" hidden></p>
           <p class="notice" id="mfaUnavailable" hidden data-i18n="security.mfa_unavailable">Второй фактор пока нельзя включить: на сервере не задан ключ AUTH_SECRET_KEY (инструкция — docs/REMOTE_ACCESS_GUIDE.md).</p>
@@ -180,7 +154,7 @@
             <button class="btn btn--primary" id="mfaDisableConfirmBtn" type="submit" data-i18n="security.mfa_disable">Выключить второй фактор</button>
           </form>
           <div id="recoveryBox" class="settings__form" hidden>
-            <h2 class="ticket__title" data-i18n="security.recovery_title">Коды восстановления</h2>
+            <h3 class="settings__subtitle" data-i18n="security.recovery_title">Коды восстановления</h3>
             <p class="notice" data-i18n="security.recovery_hint">Если потеряете телефон, войдите одним из этих кодов вместо 6 цифр. Каждый код — один раз. Сохраните их сейчас (распечатайте или запишите) — больше они не покажутся.</p>
             <ol class="recovery" id="recoveryList"></ol>
             <div><button class="btn btn--secondary" id="recoveryHideBtn" type="button" data-i18n="security.recovery_saved">Я сохранил коды — скрыть</button></div>
@@ -193,6 +167,7 @@
             <label class="field"><span class="field__label" data-i18n="login.code">Код из приложения</span><input class="input" id="recoveryCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9"></label>
             <button class="btn btn--primary" id="recoveryConfirmBtn" type="submit" data-i18n="security.recovery_new">Создать новые коды восстановления</button>
           </form>
+          <div class="settings__sub">
           <div class="row" id="passwordButtons" hidden>
             <button class="btn btn--secondary" id="passwordChangeBtn" type="button" data-i18n="security.password_change">Сменить пароль</button>
           </div>
@@ -203,9 +178,15 @@
             <label class="field" id="pwCodeField" hidden><span class="field__label" data-i18n="login.code">Код из приложения</span><input class="input" id="pwCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9"></label>
             <button class="btn btn--primary" id="passwordConfirmBtn" type="submit" data-i18n="security.password_change">Сменить пароль</button>
           </form>
+          </div>
           <p class="notice notice--danger" id="securityError" role="alert" hidden></p>
           <p class="hint hint--good" id="securityDone" role="status" hidden></p>
-          <h2 class="ticket__title" id="sessionsTitle" data-i18n="security.sessions">Где выполнен вход</h2>
+        </div>
+        <div class="settings__group" id="sessionsGroup" hidden>
+          <div class="settings__head">
+            <h2 class="settings__title" id="sessionsTitle" data-i18n="security.sessions">Где выполнен вход</h2>
+            <p class="hint" data-i18n="settings.sessions_hint">Устройства, на которых сейчас открыт вход. Незнакомое устройство — завершите его сеанс.</p>
+          </div>
           <ul class="sess-list" id="sessionList"></ul>
           <div class="row" id="sessionButtons">
             <button class="btn btn--secondary" id="endOthersBtn" type="button" data-i18n="security.end_others">Завершить все, кроме этого</button>
@@ -213,6 +194,89 @@
           </div>
         </div>
       </section>
+
+      <!-- Раздел «Магазин» -->
+      <section class="settings__panel" id="sec-shop" role="tabpanel" aria-labelledby="tab-shop" data-section="shop" hidden>
+        <p class="settings__intro" data-i18n="settings.sec_shop_hint">QR-код, по которому покупатели открывают страницу магазина на своём телефоне.</p>
+        <div class="settings__group" id="customerQrGroup" hidden>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="cqr.title">QR-код для покупателей</h2>
+            <p class="hint" id="cqrHint" role="status"></p>
+          </div>
+          <img class="mfa-qr cqr-img" id="cqrImg" alt="" width="240" height="240" hidden>
+          <p class="cqr-url" id="cqrUrl" hidden></p>
+          <p class="notice" id="cqrMsg" role="status" hidden></p>
+          <div><button class="btn btn--secondary" id="cqrPrintBtn" type="button" data-i18n="cqr.print" hidden>Скачать для печати</button></div>
+        </div>
+      </section>
+
+      <!-- Раздел «Резервные копии»: на этом компьютере и в Google Диске -->
+      <section class="settings__panel" id="sec-backup" role="tabpanel" aria-labelledby="tab-backup" data-section="backup" hidden>
+        <p class="settings__intro" data-i18n="settings.sec_backup_hint">Копии товаров, фото и сотрудников: на этом компьютере и в Google Диске.</p>
+        <div class="settings__group" id="backupGroup" hidden>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="bkp.title">Резервная копия</h2>
+            <p class="hint" data-i18n="bkp.hint">Раз в сутки программа сама сохраняет копию товаров, фото и сотрудников. Если компьютер сломается, данные можно вернуть.</p>
+          </div>
+          <p id="bkpLast" role="status"></p>
+          <ul class="bkp-places" id="bkpPlaces"></ul>
+          <p class="notice" id="bkpNoCloud" hidden></p>
+          <p class="notice notice--danger" id="bkpError" role="alert" hidden></p>
+          <p class="notice" id="bkpMsg" role="status" hidden></p>
+          <div><button class="btn btn--secondary" id="bkpNowBtn" type="button" data-i18n="bkp.now">Сделать копию сейчас</button></div>
+          <div class="settings__sub">
+          <h3 class="settings__subtitle" data-i18n="bkp.dir_title">Папка для копий на этом компьютере</h3>
+          <form class="settings__form" id="bkpDirForm" novalidate>
+            <p class="notice" id="bkpDirFallback" role="alert" hidden></p>
+            <label class="field"><span class="field__label" data-i18n="bkp.dir_label">Папка (пусто — стандартная, в папке программы)</span><input class="input" id="bkpDir" type="text" autocomplete="off" spellcheck="false" maxlength="500" placeholder="D:\"></label>
+            <p class="hint" data-i18n="bkp.dir_drives">Нажмите на диск — или впишите свою папку. Флешка подойдёт, если она всегда вставлена.</p>
+            <div class="row" id="bkpDrives"></div>
+            <p class="hint" id="bkpDirHint"></p>
+            <p class="notice" id="bkpDirMsg" role="status" hidden></p>
+            <div class="row"><button class="btn btn--secondary" id="bkpDirSave" type="submit" data-i18n="bkp.dir_save">Сохранить папку</button><button class="btn btn--secondary" id="bkpDirReset" type="button" data-i18n="bkp.dir_reset" hidden>Вернуть стандартную</button></div>
+          </form>
+          </div>
+          <div class="settings__sub" id="bkpGoogle" hidden>
+            <h3 class="settings__subtitle" data-i18n="bkp.g_title">Google Диск</h3>
+            <p id="bkpGState" role="status"></p>
+            <div id="bkpGWait" hidden>
+              <p class="hint" data-i18n="bkp.g_wait_hint">На этом компьютере или на своём телефоне откройте адрес ниже, введите код и войдите в Google-аккаунт магазина.</p>
+              <p><a id="bkpGLink" target="_blank" rel="noopener noreferrer">google.com/device</a></p>
+              <p class="bkp-code" id="bkpGCode" aria-live="polite"></p>
+              <p class="hint" data-i18n="bkp.g_waiting">Жду, когда вы войдёте…</p>
+            </div>
+            <p class="hint" id="bkpGProgress" role="status" hidden></p>
+            <p class="notice notice--danger" id="bkpGError" role="alert" hidden></p>
+            <p class="notice" id="bkpGMsg" role="status" hidden></p>
+            <div class="row"><button class="btn btn--primary" id="bkpGConnect" type="button" data-i18n="bkp.g_connect" hidden>Подключить Google Диск</button><button class="btn btn--secondary" id="bkpGCancel" type="button" data-i18n="bkp.g_cancel" hidden>Отмена</button><button class="btn btn--secondary" id="bkpGDisconnect" type="button" data-i18n="bkp.g_disconnect" hidden>Отключить Google Диск</button></div>
+          </div>
+          <p class="hint settings__sub" data-i18n="bkp.restore_hint">Вернуть данные из копии: закройте программу и запустите «Восстановить из копии.bat» в папке программы.</p>
+        </div>
+      </section>
+
+      <!-- Раздел «ИИ-помощник»: Google Gemini -->
+      <section class="settings__panel" id="sec-ai" role="tabpanel" aria-labelledby="tab-ai" data-section="ai" hidden>
+        <p class="settings__intro" data-i18n="settings.sec_ai_hint">Google Gemini в помощь своей модели: помощник и распознавание отвечают точнее.</p>
+        <div class="settings__group" id="geminiGroup" hidden>
+          <div class="settings__head">
+            <h2 class="settings__title" data-i18n="gem.title">Глобальный ИИ (Google Gemini)</h2>
+            <p class="hint" data-i18n="gem.hint">Необязательно. Помощник и распознавание спрашивают одновременно свою модель и Gemini и берут лучший ответ. Без интернета или без ключа всё работает на своей модели.</p>
+          </div>
+          <p id="gemState" role="status"></p>
+          <p class="hint" id="gemUsage" hidden></p>
+          <form class="settings__form" id="gemKeyForm" novalidate>
+            <label class="field"><span class="field__label" data-i18n="gem.key_label">Ключ Gemini (бесплатно на aistudio.google.com → Get API key)</span><input class="input" id="gemKey" type="password" autocomplete="off" spellcheck="false" maxlength="300"></label>
+            <div class="row"><button class="btn btn--primary" id="gemKeySave" type="submit" data-i18n="gem.key_save">Сохранить ключ</button><button class="btn btn--secondary" id="gemKeyRemove" type="button" data-i18n="gem.key_remove" hidden>Удалить ключ</button></div>
+          </form>
+          <div id="gemOptions" hidden>
+            <label class="check"><input class="check__box" id="gemEnabled" type="checkbox"><span data-i18n="gem.enabled">Спрашивать Gemini</span></label>
+            <label class="check"><input class="check__box" id="gemPhotos" type="checkbox"><span data-i18n="gem.photos">Отправлять в Gemini фото товаров, которые показывают покупатели</span></label>
+            <p class="hint" data-i18n="gem.privacy">В Gemini уходят вопросы помощнику (с найденными данными каталога) и номер штрихкода неизвестного товара. Фото покупателей — только если включено выше.</p>
+          </div>
+          <p class="notice" id="gemMsg" role="status" hidden></p>
+        </div>
+      </section>
+      </div>
     </div>
   </main>
 </div>

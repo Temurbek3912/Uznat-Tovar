@@ -1,4 +1,6 @@
-/* Экран «Настройки» (settings.html): язык, тема, переключатель страницы «Узнать товар», вход владельца и администратора. Настройки хранятся на этом устройстве (localStorage),
+/* Экран «Настройки» (settings.html): язык, тема, переключатель страницы «Узнать товар», вход владельца и администратора.
+   Разделы (редизайн 2026-12-16): «Общие», «Вход и безопасность», «Магазин», «Резервные копии», «ИИ-помощник» — вкладки (role=tablist/tab/tabpanel);
+   раздел, все группы которого скрыты (нет прав или сервер не прислал данные), в меню разделов не показывается; выбранный раздел — в адресе (#/security). Настройки хранятся на этом устройстве (localStorage),
    сервер им не нужен, поэтому страница работает без входа; вход (токен, запросы) ведёт общий модуль Auth (auth.js), здесь только форма и состояние. Как у identify.js и products.js: страница только подключает файлы и вызывает Settings.start(window); логика здесь и проверяется на настоящей разметке
    (tools/settings_smoke_test.js). Переключатель «Узнавать сама» пишет в тот же ключ, что и сама страница «Узнать товар» (identify_settings),
    с теми же правилами разбора. Данные в разметку строкой не попадают: только textContent / setAttribute. */
@@ -29,7 +31,78 @@
     var auth = Auth.create(win);
 
     function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-    function setHidden(el, hidden) { if (hidden) el.setAttribute("hidden", ""); else el.removeAttribute("hidden"); }
+    function hide(el, hidden) { if (hidden) el.setAttribute("hidden", ""); else el.removeAttribute("hidden"); }
+    // Группа настроек показана или скрыта — меню разделов пересчитывается (раздел без видимых групп из меню убирается).
+    function setHidden(el, hidden) { hide(el, hidden); if ((" " + (el.className || "") + " ").indexOf(" settings__group ") !== -1) syncSections(); }
+
+    // ----- разделы-вкладки. wanted — что выбрал человек (или адрес #/раздел); если раздел сейчас недоступен — показываем «Общие»,
+    // а когда он появится (пришли права и данные с сервера) — открываем его.
+    var SECTIONS = ["general", "security", "shop", "backup", "ai"];
+    var nav = { wanted: "general", current: null };
+    function tabOf(id) { return $("tab-" + id); }
+    function panelOf(id) { return $("sec-" + id); }
+    function sectionFromHash() {
+      var m = /^#\/?([a-z]+)$/.exec(String((win.location && win.location.hash) || ""));
+      return m && SECTIONS.indexOf(m[1]) !== -1 ? m[1] : null;
+    }
+    function sectionShown(id) {
+      var panel = panelOf(id);
+      if (!panel) return false;
+      return Array.prototype.some.call(panel.querySelectorAll(".settings__group"), function (g) { return !g.hasAttribute("hidden"); });
+    }
+    function showSection(id, opts) {
+      opts = opts || {};
+      nav.current = id;
+      SECTIONS.forEach(function (s) {
+        var tab = tabOf(s), panel = panelOf(s), on = s === id;
+        if (!tab || !panel) return;
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+        tab.setAttribute("tabindex", on ? "0" : "-1");
+        hide(panel, !on);
+      });
+      var tab = tabOf(id);
+      if (opts.focus && tab && tab.focus) tab.focus();
+      if (opts.reveal && tab && tab.scrollIntoView) { try { tab.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) { /* старый браузер */ } }
+    }
+    function syncSections() {
+      if (!tabOf("general")) return;                               // старая разметка без вкладок
+      SECTIONS.forEach(function (s) { hide(tabOf(s), s !== "general" && !sectionShown(s)); });
+      var target = nav.wanted === "general" || sectionShown(nav.wanted) ? nav.wanted : "general";
+      if (target !== nav.current) showSection(target, { reveal: target !== "general" });
+    }
+    function chooseSection(id, focus) {
+      nav.wanted = id;
+      var hash = "#/" + id;
+      try {
+        if (win.history && typeof win.history.replaceState === "function") win.history.replaceState(null, "", hash);
+        else if (win.location) win.location.hash = hash;
+      } catch (e) { /* адрес не меняется — раздел всё равно открыт */ }
+      showSection(id, { focus: focus, reveal: true });
+    }
+    function visibleTabs() { return SECTIONS.filter(function (s) { return tabOf(s) && !tabOf(s).hasAttribute("hidden"); }); }
+    function onTabKey(evt) {
+      var list = visibleTabs(), i = list.indexOf(nav.current), next = null;
+      if (evt.key === "ArrowRight" || evt.key === "ArrowDown") next = list[(i + 1) % list.length];
+      else if (evt.key === "ArrowLeft" || evt.key === "ArrowUp") next = list[(i - 1 + list.length) % list.length];
+      else if (evt.key === "Home") next = list[0];
+      else if (evt.key === "End") next = list[list.length - 1];
+      if (!next) return;
+      if (evt.preventDefault) evt.preventDefault();
+      chooseSection(next, true);
+    }
+    function initSections() {
+      if (!tabOf("general")) return;
+      nav.wanted = sectionFromHash() || "general";
+      SECTIONS.forEach(function (s) { tabOf(s).addEventListener("click", function () { chooseSection(s, false); }); });
+      $("settingsTabs").addEventListener("keydown", onTabKey);
+      // на ноутбуке разделы стоят столбиком, на телефоне — строкой: подсказка чтению с экрана, какими стрелками ходить
+      var wide = win.matchMedia ? win.matchMedia("(min-width: 900px)") : null;
+      var orient = function () { $("settingsTabs").setAttribute("aria-orientation", wide && wide.matches ? "vertical" : "horizontal"); };
+      orient();
+      if (wide && wide.addEventListener) wide.addEventListener("change", orient);
+      if (win.addEventListener) win.addEventListener("hashchange", function () { var h = sectionFromHash(); if (h) { nav.wanted = h; syncSections(); } });
+      syncSections();
+    }
 
     // ----- тема
     function renderThemeSwitch() {
@@ -90,7 +163,7 @@
       err.textContent = text; setHidden(err, !text);
       err.className = loginMsg && loginMsg.ok ? "notice" : "notice notice--danger";      // «пароль установлен» — не ошибка
       err.setAttribute("role", loginMsg && loginMsg.ok ? "status" : "alert");
-      renderSecurity(); renderCustomerQr(); renderBackup();
+      renderSecurity(); renderCustomerQr(); renderBackup(); renderGemini();          // после выхода карточка Gemini тоже прячется (раньше оставалась до перезагрузки)
     }
     function revealRail() { /* меню рисует shell.js по правам */ }
     function refreshAccount() {
@@ -444,6 +517,7 @@
     function renderSecurity() {
       var enroll = enrolling(), on = account.name !== null || enroll;
       setHidden($("securityGroup"), !on);
+      setHidden($("sessionsGroup"), !on || enroll);                   // «Где выполнен вход» — отдельная карточка; при настройке второго фактора сеанса ещё нет
       if (!on) return;
       var mfa = security.mfa || {}, idle = security.step === "idle";
       setHidden($("enrollPanel"), !enroll || security.step !== "idle");
@@ -606,6 +680,7 @@
     var cfg = readSettings();
     $("autoToggle").checked = cfg.auto;
     relabel(); renderThemeSwitch();
+    initSections();
     renderAccount();
     I18N.onChange(function () { relabel(); renderThemeSwitch(); renderAccount(); renderSecurity(); renderPin(); renderCustomerQr(); renderBackup(); $("rail").setAttribute("aria-label", t("nav.menu")); });
 

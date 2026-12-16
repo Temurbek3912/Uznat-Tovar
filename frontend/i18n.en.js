@@ -338,6 +338,8 @@
     "server.barcode_not_linked_unknown": "Barcode {code} was not linked (database error) — add it in the product card.",
     "server.concurrent_update": "The product was just changed by another request — refresh the page and try again.",
     "server.product_duplicate": "“{name}” is already in the catalog.",
+    "server.crm_integration_off": "The CRM link is off: CRM_INTEGRATION_TOKEN is not set in the .env file.",
+    "server.crm_token_invalid": "Wrong CRM link secret: it must match CRM_INTEGRATION_TOKEN.",
     "server.delete_blocked": "Cannot delete: {reasons}",
     "server.frame_unreadable": "The frame cannot be read — try again.",
     "server.self_lockout": "You cannot disable yourself or lower your own role — ask another administrator.",
@@ -1076,7 +1078,20 @@
     "group_name.beauty": "Beauty and health",
     "group_name.household": "For home",
     "group_name.fashion": "Clothes, shoes, bags",
-    "group_name.other": "Other"
+    "group_name.other": "Other",
+    "settings.sections": "Settings sections",
+    "settings.sec_general": "General",
+    "settings.sec_security": "Sign-in & security",
+    "settings.sec_security_hint": "Account, PIN and password, second factor, and the devices you are signed in on.",
+    "settings.sec_shop": "Store",
+    "settings.sec_shop_hint": "The QR code customers scan to open the store page on their own phone.",
+    "settings.sec_backup": "Backups",
+    "settings.sec_backup_hint": "Copies of products, photos and staff: on this computer and in Google Drive.",
+    "settings.sec_ai": "AI assistant",
+    "settings.sec_ai_hint": "Google Gemini helps the built-in model: the assistant and recognition answer more accurately.",
+    "settings.theme_hint": "Light or dark — whichever is easier on the eyes. The choice is remembered on this device.",
+    "settings.identify_hint": "How the camera behaves on the recognition page.",
+    "settings.sessions_hint": "Devices where you are signed in right now. If you don't recognize one, end its session."
   };
   if (root.I18N) root.I18N.add("en", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

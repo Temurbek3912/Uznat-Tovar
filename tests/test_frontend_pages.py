@@ -148,7 +148,11 @@ def test_there_is_exactly_one_sign_in_form_and_it_lives_on_login_html():
 def test_settings_page_works_without_signing_in_and_offers_the_pin():
     html = _html("settings.html")
     assert '<form id="loginPanel" class="settings__form" hidden>' in html, "кнопка «Войти» ведёт на login.html"
-    assert re.search(r'<section class="settings">', html) and not re.search(r'<section class="settings"[^>]*hidden', html)
+    # Разделы настроек (вкладки): «Общие» открыт сразу, «Вход и безопасность» (вход, ПИН-код) виден и без входа.
+    assert re.search(r'<div class="settings">', html) and not re.search(r'<div class="settings"[^>]*hidden', html)
+    assert re.search(r'<section class="settings__panel" id="sec-general"(?![^>]*hidden)[^>]*>', html)
+    for tab in ("tab-general", "tab-security"):
+        assert re.search(r'<button[^>]*id="' + tab + r'"(?![^>]*hidden)[^>]*>', html), tab
     assert 'id="accountInfo"' in html and 'id="logoutBtn"' in html
     assert 'id="pinGroup"' in html and 'id="pinForm"' in html
     # «новый пароль» — только в формах смены пароля; «новый ПИН» — в форме ПИН-кода

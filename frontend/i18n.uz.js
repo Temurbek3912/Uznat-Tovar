@@ -338,6 +338,8 @@
     "server.barcode_not_linked_unknown": "{code} shtrix-kodi bogʻlanmadi (baza xatosi) — uni mahsulot kartochkasida qoʻshing.",
     "server.concurrent_update": "Mahsulotni hozirgina boshqa soʻrov oʻzgartirdi — sahifani yangilang va qayta urinib koʻring.",
     "server.product_duplicate": "«{name}» mahsuloti katalogda allaqachon bor.",
+    "server.crm_integration_off": "CRM bilan bogʻlanish oʻchirilgan: .env faylida CRM_INTEGRATION_TOKEN berilmagan.",
+    "server.crm_token_invalid": "CRM bilan bogʻlanish kaliti notoʻgʻri: u CRM_INTEGRATION_TOKEN bilan bir xil boʻlishi kerak.",
     "server.delete_blocked": "Oʻchirib boʻlmaydi: {reasons}",
     "server.frame_unreadable": "Kadr oʻqilmaydi — qayta urinib koʻring.",
     "server.self_lockout": "Oʻzingizni oʻchirib yoki rolingizni pasaytirib boʻlmaydi — boshqa administratordan soʻrang.",
@@ -1076,7 +1078,20 @@
     "group_name.beauty": "Goʻzallik va salomatlik",
     "group_name.household": "Uy uchun",
     "group_name.fashion": "Kiyim, poyabzal, sumkalar",
-    "group_name.other": "Boshqalar"
+    "group_name.other": "Boshqalar",
+    "settings.sections": "Sozlamalar boʻlimlari",
+    "settings.sec_general": "Umumiy",
+    "settings.sec_security": "Kirish va xavfsizlik",
+    "settings.sec_security_hint": "Hisob, PIN-kod va parol, ikki bosqichli kirish hamda kirilgan qurilmalar.",
+    "settings.sec_shop": "Doʻkon",
+    "settings.sec_shop_hint": "Xaridorlar doʻkon sahifasini oʻz telefonida ochishi uchun QR-kod.",
+    "settings.sec_backup": "Zaxira nusxalar",
+    "settings.sec_backup_hint": "Mahsulotlar, rasmlar va xodimlar nusxalari: shu kompyuterda va Google Diskda.",
+    "settings.sec_ai": "Sunʼiy intellekt",
+    "settings.sec_ai_hint": "Google Gemini oʻz modelga yordam beradi: yordamchi va aniqlash aniqroq javob beradi.",
+    "settings.theme_hint": "Yorugʻ yoki qorongʻi — koʻzga qaysi biri qulay. Tanlov shu qurilmada saqlanadi.",
+    "settings.identify_hint": "Aniqlash sahifasida kamera qanday ishlaydi.",
+    "settings.sessions_hint": "Hozir kirilgan qurilmalar. Notanish qurilmani koʻrsangiz — uni tugating."
   };
   if (root.I18N) root.I18N.add("uz", dict);
   else if (typeof module === "object" && module.exports) module.exports = dict;

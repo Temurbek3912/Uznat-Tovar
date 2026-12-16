@@ -42,8 +42,9 @@ function boot(opts) {
     if (String(url).endsWith("/api/v1/auth/transport")) return json(200, opts.transport || { secure: true, required: true, https_url: null });
     calls.push({ url, opts: o || {} }); if (opts.fetch) return opts.fetch(url, o); return json(200, opts.me || { permissions: [] });
   };
-  const win = { document: doc, I18N: i18n, Theme: theme, Auth, Icons, fetch, localStorage: local, sessionStorage: session, location: { protocol: "http:", origin: "http://app", pathname: "/ui/settings.html", hash: "", search: "",
-                                                                                                                     replace(u) { win.redirects.push(u); } }, redirects: [] };
+  const win = { document: doc, I18N: i18n, Theme: theme, Auth, Icons, fetch, localStorage: local, sessionStorage: session, location: { protocol: "http:", origin: "http://app", pathname: "/ui/settings.html", hash: opts.hash || "", search: "",
+                                                                                                                     replace(u) { win.redirects.push(u); } }, redirects: [],
+               history: { replaceState(state, title, url) { win.replaced.push(url); } }, replaced: [] };
   // озвучки в программе больше нет: любое обращение страницы к синтезатору речи или к модулю Voice — ошибка (попадает в s.errors)
   const forbidden = (name) => ({ get() { errors.push(new Error("страница обратилась к win." + name + ": озвучки больше нет")); return undefined; }, enumerable: true });
   Object.defineProperties(win, { Voice: forbidden("Voice"), speechSynthesis: forbidden("speechSynthesis") });
@@ -629,6 +630,92 @@ function boot(opts) {
     assert.ok(!s.shown("bkpGoogle"), "в версии без клиента Google — раздела нет");
     assert.strictEqual(s.$("bkpNoCloud").textContent, DICTS.ru["bkp.no_cloud"]);
     assert.deepStrictEqual(s.errors, []);
+  });
+
+  // ----- разделы-вкладки (редизайн 2026-12-16)
+  const SECTIONS = ["general", "security", "shop", "backup", "ai"];
+  const tabsShown = (s) => SECTIONS.filter((id) => !s.$("tab-" + id).hasAttribute("hidden"));
+  const selected = (s) => SECTIONS.filter((id) => s.$("tab-" + id).getAttribute("aria-selected") === "true");
+  const panelsShown = (s) => SECTIONS.filter((id) => !s.$("sec-" + id).hasAttribute("hidden"));
+  const adminFetch = (perms) => async (url) => {
+    const p = url.replace(/^.*\/api\/v1/, "");
+    if (p === "/auth/me") return json(200, { username: "admin1", role: "admin", permissions: perms });
+    if (p === "/auth/local") return json(200, { this_computer: true, users: [{ username: "admin1" }] });
+    if (p === "/auth/2fa") return json(200, { enabled: true, required: true, available: true, recovery_left: 8 });
+    if (p === "/auth/sessions") return json(200, []);
+    if (p === "/catalog/customer-qr") return json(200, { url: "http://192.168.1.20:8000/shop.html", source: "wifi", qr: "" });
+    if (p === "/admin/backup") return json(200, { available: true, destinations: [], google: { state: "unavailable" }, local: {} });
+    if (p === "/admin/gemini") return json(200, { configured: false, state: "no_key" });
+    return json(404, {});
+  };
+
+  await test("разделы: разметка вкладок по правилам доступности — tablist, у каждой вкладки свой tabpanel (aria-controls / aria-labelledby), каждая группа настроек лежит в разделе; подписи и значки есть", async () => {
+    const s = boot(); await s.ready();
+    const list = s.$("settingsTabs");
+    assert.strictEqual(list.getAttribute("role"), "tablist");
+    assert.ok(list.getAttribute("aria-label"), "у списка разделов есть название");
+    assert.deepStrictEqual(list.children.map((b) => b.getAttribute("data-section-tab")), SECTIONS);
+    for (const id of SECTIONS) {
+      const tab = s.$("tab-" + id), panel = s.$("sec-" + id);
+      assert.strictEqual(tab.tagName, "button"); assert.strictEqual(tab.getAttribute("type"), "button"); assert.strictEqual(tab.getAttribute("role"), "tab");
+      assert.strictEqual(tab.getAttribute("aria-controls"), "sec-" + id);
+      assert.strictEqual(panel.getAttribute("role"), "tabpanel"); assert.strictEqual(panel.getAttribute("aria-labelledby"), "tab-" + id);
+      assert.ok(tab.textContent.trim(), `у вкладки ${id} нет подписи`);
+      assert.ok(tab.byTag("svg").length === 1, `у вкладки ${id} нет значка`);
+    }
+    for (const g of s.doc.querySelectorAll(".settings__group")) {
+      let n = g.parentNode; while (n && !n.hasAttribute("data-section")) n = n.parentNode;
+      assert.ok(n, `группа ${g.getAttribute("id") || g.textContent.slice(0, 30)} вне раздела`);
+    }
+    for (const id of ["accountGroup", "pinGroup", "securityGroup", "sessionsGroup"]) assert.ok(s.$("sec-security").querySelector("#" + id), id);
+    assert.ok(s.$("sec-shop").querySelector("#customerQrGroup") && s.$("sec-backup").querySelector("#backupGroup") && s.$("sec-ai").querySelector("#geminiGroup"));
+    assert.ok(s.$("sec-general").querySelector("#autoToggle") && s.$("sec-general").querySelector("#langHost2") && s.$("sec-general").querySelector("#themeHost"));
+  });
+
+  await test("разделы без входа: видны «Общие» и «Вход и безопасность» (там кнопка «Войти»); «Магазин», «Резервные копии», «ИИ» скрыты; открыт один раздел — «Общие»", async () => {
+    const s = boot(); await s.ready();
+    assert.deepStrictEqual(tabsShown(s), ["general", "security"]);
+    assert.deepStrictEqual(selected(s), ["general"]); assert.deepStrictEqual(panelsShown(s), ["general"]);
+    assert.deepStrictEqual(SECTIONS.map((id) => s.$("tab-" + id).getAttribute("tabindex")), ["0", "-1", "-1", "-1", "-1"], "в вкладки попадаешь одним Tab — на выбранную");
+    await s.click("tab-security");
+    assert.deepStrictEqual(selected(s), ["security"]); assert.deepStrictEqual(panelsShown(s), ["security"]);
+    assert.ok(s.shown("loginPanel") && !s.shown("sessionsGroup"), "без входа — «Войти», карточки сеансов нет");
+    assert.deepStrictEqual(s.win.replaced, ["#/security"], "раздел запомнен в адресе");
+    assert.strictEqual(s.$("tab-security").getAttribute("tabindex"), "0"); assert.strictEqual(s.$("tab-general").getAttribute("tabindex"), "-1");
+  });
+
+  await test("разделы по правам: администратору видны все пять; адрес #/backup открывает «Резервные копии», когда пришли данные; без права store:manage — «Резервных копий» и «ИИ» нет, и #/backup открывает «Общие»", async () => {
+    const a = boot({ token: "tok", hash: "#/backup", fetch: adminFetch(["catalog:read", "store:manage"]) }); await a.ready();
+    assert.deepStrictEqual(tabsShown(a), SECTIONS);
+    assert.deepStrictEqual(selected(a), ["backup"]); assert.deepStrictEqual(panelsShown(a), ["backup"]);
+    assert.ok(a.shown("sessionsGroup") && a.shown("securityGroup"));
+    const m = boot({ token: "tok", hash: "#/backup", fetch: adminFetch(["catalog:read"]) }); await m.ready();
+    assert.deepStrictEqual(tabsShown(m), ["general", "security", "shop"]);
+    assert.deepStrictEqual(selected(m), ["general"]); assert.deepStrictEqual(panelsShown(m), ["general"]);
+    const odd = boot({ hash: "#/nonsense" }); await odd.ready();
+    assert.deepStrictEqual(selected(odd), ["general"], "незнакомый раздел в адресе — «Общие»");
+    const old = boot({ hash: "#security" }); await old.ready();
+    assert.deepStrictEqual(selected(old), ["security"], "адрес без косой черты тоже понимается");
+    assert.deepStrictEqual([a, m, odd, old].flatMap((x) => x.errors), []);
+  });
+
+  await test("разделы с клавиатуры: стрелки ходят по видимым вкладкам по кругу (скрытые пропускаются), Home/End — к первой и последней; фокус переходит на выбранную вкладку", async () => {
+    const s = boot(); await s.ready();
+    const key = (k) => { let prevented = false; s.$("settingsTabs").dispatch("keydown", { key: k, preventDefault() { prevented = true; } }); return prevented; };
+    assert.ok(key("ArrowRight")); assert.deepStrictEqual(selected(s), ["security"]); assert.strictEqual(s.doc.activeElement, s.$("tab-security"));
+    key("ArrowDown"); assert.deepStrictEqual(selected(s), ["general"], "скрытые «Магазин» и др. пропущены, по кругу");
+    key("ArrowLeft"); assert.deepStrictEqual(selected(s), ["security"]);
+    key("Home"); assert.deepStrictEqual(selected(s), ["general"]); key("End"); assert.deepStrictEqual(selected(s), ["security"]);
+    assert.ok(!key("a"), "прочие клавиши не перехватываются"); assert.deepStrictEqual(selected(s), ["security"]);
+    assert.deepStrictEqual(panelsShown(s), ["security"]);
+  });
+
+  await test("разделы и выход: администратор вышел — разделы «Магазин», «Резервные копии», «ИИ» исчезают из меню; если был открыт один из них — открываются «Общие»", async () => {
+    const s = boot({ token: "tok", hash: "#/ai", fetch: adminFetch(["catalog:read", "store:manage"]) }); await s.ready();
+    assert.deepStrictEqual(selected(s), ["ai"]);
+    await s.click("logoutBtn");
+    assert.deepStrictEqual(tabsShown(s), ["general", "security"]);
+    assert.deepStrictEqual(selected(s), ["general"]); assert.deepStrictEqual(panelsShown(s), ["general"]);
   });
 
   console.log(`\n${passed} passed`);

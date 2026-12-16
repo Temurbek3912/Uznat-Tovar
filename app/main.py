@@ -14,6 +14,7 @@ from app.api.routes_admin import router as admin_router
 from app.api.routes_assistant import router as assistant_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_catalog import router as catalog_router
+from app.api.routes_integration import router as integration_router
 from app.api.routes_public import router as public_router
 from app.api.routes_stores import router as stores_router
 from app.core.config import get_settings, resolve_project_path
@@ -154,6 +155,7 @@ else:
     app.include_router(stores_router)
     app.include_router(admin_router)
     app.include_router(assistant_router)       # ИИ-помощник владельца (документ 16, этап A1): право assistant:use — только admin
+    app.include_router(integration_router)     # связка с CRM (crm/): только по секрету CRM_INTEGRATION_TOKEN, без него — 503
     if normalize_listener(settings.app_listener) != LISTENER_ADMIN:
         app.include_router(public_router)
 

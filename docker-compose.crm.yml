@@ -1,0 +1,78 @@
+# Объединённый проект: «Узнать товар» + CRM (ShopBase, папка crm/) одной командой, в одной сети Docker.
+#
+#     copy .env.example .env      # и впишите CRM_INTEGRATION_TOKEN (не короче 16 символов) — общий секрет двух программ
+#     docker compose -f docker-compose.yml -f docker-compose.crm.yml up -d --build
+#
+#   http://localhost:8000  — «Узнать товар» (распознавание, каталог)
+#   http://localhost:8080  — CRM: касса, клиенты, рассрочка; на «Продать» кнопка «По фото»
+#
+# CRM ходит в «Узнать товар» внутри сети Docker на административный вход (http://admin-api:8001) с секретом CRM_INTEGRATION_TOKEN:
+# секрет — как пароль, а «вход сотрудников» (api:8000) по HTTP его не примет (app/core/secure_transport.py). Административный вход
+# снаружи открыт только на 127.0.0.1, а сеть Docker не выходит за пределы компьютера; имя admin-api добавлено в разрешённые имена
+# этого входа только здесь. Товары CRM выгружаются
+# в «Узнать товар» сами при сохранении товара; весь каталог разом — из CRM: «Настройки → Копии данных → Выгрузить все товары»
+# или `docker compose -f docker-compose.yml -f docker-compose.crm.yml exec crm php scripts/uznat_sync.php`.
+# Без этого файла `docker compose up -d` запускает только «Узнать товар», как раньше. CRM отдельно — crm/docker-compose.yml.
+
+services:
+  # «Узнать товар»: CRM обращается к административному входу по имени службы в сети Docker (к списку из .env добавляется admin-api).
+  admin-api:
+    environment:
+      ADMIN_ALLOWED_HOSTS: "admin-api,${ADMIN_ALLOWED_HOSTS:-}"
+
+  crm-db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${CRM_DB_ROOT_PASSWORD:-root}
+      MARIADB_DATABASE: qarz_pro
+      MARIADB_USER: qarz
+      MARIADB_PASSWORD: ${CRM_DB_PASSWORD:-qarz}
+      TZ: Asia/Tashkent
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci", "--default-time-zone=+05:00"]
+    volumes:
+      - crm-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  crm:
+    build: ./crm/docker
+    depends_on:
+      crm-db:
+        condition: service_healthy
+      admin-api:
+        condition: service_started
+    environment: &crm-env
+      QARZ_CONFIG: /app/docker/config.docker.php
+      QARZ_DB_HOST: crm-db                  # не «db»: так в этом проекте называется PostgreSQL «Узнать товар»
+      QARZ_DB_PASSWORD: ${CRM_DB_PASSWORD:-qarz}
+      QARZ_PUBLISH_BIND: "${QARZ_PUBLISH_BIND:-127.0.0.1}"
+      QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"
+      UZNAT_URL: http://admin-api:8001
+      UZNAT_TOKEN: ${CRM_INTEGRATION_TOKEN:-}
+      TZ: Asia/Tashkent
+    ports:
+      - "${QARZ_PUBLISH_BIND:-127.0.0.1}:8080:8000"
+    volumes:
+      - ./crm:/app
+    restart: unless-stopped
+
+  crm-bot:
+    build: ./crm/docker
+    depends_on:
+      crm-db:
+        condition: service_healthy
+      crm:
+        condition: service_started
+    environment: *crm-env
+    command: ["php", "scripts/bot_worker.php"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./crm:/app
+
+volumes:
+  crm-db-data:

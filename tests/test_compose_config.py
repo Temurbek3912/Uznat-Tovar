@@ -286,3 +286,17 @@ def test_customer_entrance_is_its_own_service_with_a_fixed_port():
     assert shop["ports"] == ["${SHOP_PORT:-8080}:8080"] and "--port" in shop["command"] and "8080" in shop["command"]
     assert "/health/ready" in " ".join(shop["healthcheck"]["test"]) and shop["restart"] == "unless-stopped"
     assert "AUTH_SECRET_KEY" not in _env("shop") and "ADMIN_PASSWORD" not in _env("shop")     # секреты входа покупателю не нужны
+
+
+def test_crm_link_secret_goes_only_to_the_admin_listener_and_crm_calls_it_inside_docker():
+    """Связка с CRM (docker-compose.crm.yml): секрет CRM_INTEGRATION_TOKEN — как пароль, поэтому только административный вход
+    (127.0.0.1 и VPN; app/core/secure_transport.py). Вход сотрудников по Wi-Fi, витрина покупателя и воркер его не получают."""
+    assert _env("admin-api")["CRM_INTEGRATION_TOKEN"] == "${CRM_INTEGRATION_TOKEN:-}"
+    for service in ("api", "shop", "worker", "bootstrap"):
+        assert "CRM_INTEGRATION_TOKEN" not in _env(service), service
+    crm = yaml.safe_load((ROOT / "docker-compose.crm.yml").read_text(encoding="utf-8"))["services"]
+    assert set(crm["admin-api"]) == {"environment"}                       # в службе «Узнать товар» меняется только список имён
+    assert crm["admin-api"]["environment"] == {"ADMIN_ALLOWED_HOSTS": "admin-api,${ADMIN_ALLOWED_HOSTS:-}"}
+    env = crm["crm"]["environment"]
+    assert env["UZNAT_URL"] == "http://admin-api:8001" and env["UZNAT_TOKEN"] == "${CRM_INTEGRATION_TOKEN:-}"
+    assert all(not str(p).startswith("0.0.0.0") for p in crm["crm"]["ports"])

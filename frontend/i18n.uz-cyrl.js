@@ -9,6 +9,7 @@
     "nav.identify": "Аниқлаш",
     "nav.products": "Маҳсулотлар",
     "nav.settings": "Созламалар",
+    "nav.crm": "CRM",
     "lang.title": "Тил",
     "common.save": "Сақлаш",
     "common.cancel": "Бекор қилиш",

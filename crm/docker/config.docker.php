@@ -33,6 +33,7 @@ return [
     'uznat' => [
         'url'   => getenv('UZNAT_URL') ?: '',
         'token' => getenv('UZNAT_TOKEN') ?: '',
+        'public_url' => getenv('UZNAT_PUBLIC_URL') ?: '',   // для пункта меню «Узнать товар» в браузере
     ],
     'force_https_cookies'   => false,
     'login_max_attempts'    => 5,

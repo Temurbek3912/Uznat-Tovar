@@ -46,6 +46,14 @@ def crm_id_of(sku: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def menu_url(raw: str | None) -> str | None:
+    """Адрес CRM для пункта меню: только http(s)://… без пробелов и кавычек, без «/» в конце; иначе None (пункта нет)."""
+    url = (raw or "").strip()
+    if not re.fullmatch(r"https?://[^\s\"'<>]+", url, flags=re.IGNORECASE):
+        return None
+    return url.rstrip("/")
+
+
 def token_state(expected: str | None) -> str:
     """«off» — секрет не задан или слишком короткий (связка выключена), «on» — можно проверять запросы."""
     return "on" if expected and len(expected.strip()) >= MIN_TOKEN_LEN else "off"

@@ -86,6 +86,7 @@ from app.core.security import (
 from app.core.throttle_redis import build_login_throttle
 from app.db.models import User
 from app.db.session import get_db
+from app.services import crm_link
 from app.services.audit import AuditActor
 from app.services.auth_service import (
     AuthService,
@@ -228,6 +229,7 @@ class MeResponse(BaseModel):
     is_owner: bool = False     # владелец системы (назначается только с консоли сервера)
     admin_listener: bool = True  # действуют ли здесь права управления (решение В-1: только административный вход)
     language: str | None = None  # язык интерфейса из профиля (миграция 0002); None — не выбран, страница берёт язык браузера
+    crm_url: str | None = None   # адрес CRM для пункта меню «CRM» (настройка CRM_URL); None — связки в меню нет
 
 
 # Коды языков интерфейса — те же, что во frontend/i18n.js (LANGS). Четыре языковых варианта (решение владельца 2026-11-06).
@@ -592,6 +594,7 @@ def me(request: Request, user: CurrentUser = Depends(get_current_user), db: Sess
         is_owner=user.is_owner,
         admin_listener=admin_here,
         language=AuthService(db, actor=_actor(user)).get_user(user.id).language,
+        crm_url=crm_link.menu_url(get_settings().crm_url),
     )
 
 

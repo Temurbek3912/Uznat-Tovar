@@ -94,3 +94,10 @@ def test_candidates_capped():
 def test_header_name_is_stable():
     """CRM (crm/app/Services/Uznat.php) шлёт ровно этот заголовок."""
     assert crm_link.TOKEN_HEADER == "X-Integration-Token"
+
+
+def test_menu_url_only_http_without_trailing_slash():
+    assert crm_link.menu_url(" http://localhost:8080/ ") == "http://localhost:8080"
+    assert crm_link.menu_url("https://crm.example.uz") == "https://crm.example.uz"
+    for bad in (None, "", "javascript:alert(1)", "localhost:8080", "http://a b", 'http://x"y', "ftp://x"):
+        assert crm_link.menu_url(bad) is None, bad

@@ -8,6 +8,7 @@
     "nav.identify": "Узнать товар",
     "nav.products": "Товары",
     "nav.settings": "Настройки",
+    "nav.crm": "CRM",
     "lang.title": "Язык",
     "common.save": "Сохранить",
     "common.cancel": "Отмена",

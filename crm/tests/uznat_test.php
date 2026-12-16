@@ -53,6 +53,17 @@ putenv('UZNAT_URL');
 putenv('UZNAT_TOKEN');
 check('выключенная связка не ходит в сеть', Uznat::request('GET', '/x')['error'] === 'disabled');
 
+echo "Uznat::publicUrl\n";
+putenv('UZNAT_PUBLIC_URL');
+check('нет адреса — нет пункта меню', Uznat::publicUrl() === '');
+putenv('UZNAT_PUBLIC_URL=http://localhost:8000/');
+check('адрес для меню без косой черты', Uznat::publicUrl() === 'http://localhost:8000');
+foreach (['javascript:alert(1)', 'localhost:8000', 'http://a b', 'http://x"y'] as $bad) {
+    putenv('UZNAT_PUBLIC_URL=' . $bad);
+    check("плохой адрес меню не проходит: {$bad}", Uznat::publicUrl() === '');
+}
+putenv('UZNAT_PUBLIC_URL');
+
 echo "Uznat::multipart\n";
 $body = Uznat::multipart('BND', ['name' => 'Платье', 'crm_id' => '7'], ['photo' => ['name' => 'a"b.jpg', 'type' => 'image/jpeg', 'data' => "\xFF\xD8xx"]]);
 check('поле с UTF-8 как есть', str_contains($body, "name=\"name\"\r\n\r\nПлатье\r\n"));

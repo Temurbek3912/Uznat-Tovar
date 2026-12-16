@@ -1885,4 +1885,5 @@ Sozlamalar → Zaxira nusxalar bo'limida papkani tekshiring.",
     'sell.photo_choose' => 'Shu mahsulotlardan biriga o\'xshaydi — tanlang:',
     'sell.photo_empty' => '«Mahsulotni aniqlash»da hali mahsulot yo\'q: egasi uchun — «Sozlamalar → Ma\'lumot nusxalari → Barcha mahsulotlarni yuborish».',
     'sell.photo_error' => '«Mahsulotni aniqlash» hozir javob bermayapti. Mahsulotni qidiruv yoki skaner bilan toping.',
+    'nav.uznat' => 'Mahsulotni aniqlash',
 ];

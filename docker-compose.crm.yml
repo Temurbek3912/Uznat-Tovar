@@ -19,6 +19,10 @@ services:
   admin-api:
     environment:
       ADMIN_ALLOWED_HOSTS: "admin-api,${ADMIN_ALLOWED_HOSTS:-}"
+      CRM_URL: ${CRM_URL:-http://localhost:8080}      # пункт «CRM» в меню «Узнать товар» (адрес для браузера)
+  api:
+    environment:
+      CRM_URL: ${CRM_URL:-http://localhost:8080}
 
   crm-db:
     image: mariadb:10.11
@@ -53,6 +57,7 @@ services:
       QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"
       UZNAT_URL: http://admin-api:8001
       UZNAT_TOKEN: ${CRM_INTEGRATION_TOKEN:-}
+      UZNAT_PUBLIC_URL: ${UZNAT_PUBLIC_URL:-http://localhost:8000}   # пункт «Узнать товар» в меню CRM (адрес для браузера)
       TZ: Asia/Tashkent
     ports:
       - "${QARZ_PUBLISH_BIND:-127.0.0.1}:8080:8000"

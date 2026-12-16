@@ -295,8 +295,10 @@ def test_crm_link_secret_goes_only_to_the_admin_listener_and_crm_calls_it_inside
     for service in ("api", "shop", "worker", "bootstrap"):
         assert "CRM_INTEGRATION_TOKEN" not in _env(service), service
     crm = yaml.safe_load((ROOT / "docker-compose.crm.yml").read_text(encoding="utf-8"))["services"]
-    assert set(crm["admin-api"]) == {"environment"}                       # в службе «Узнать товар» меняется только список имён
-    assert crm["admin-api"]["environment"] == {"ADMIN_ALLOWED_HOSTS": "admin-api,${ADMIN_ALLOWED_HOSTS:-}"}
+    assert set(crm["admin-api"]) == {"environment"} and set(crm["api"]) == {"environment"}   # только переменные, без портов
+    assert crm["admin-api"]["environment"] == {"ADMIN_ALLOWED_HOSTS": "admin-api,${ADMIN_ALLOWED_HOSTS:-}",
+                                               "CRM_URL": "${CRM_URL:-http://localhost:8080}"}
+    assert crm["api"]["environment"] == {"CRM_URL": "${CRM_URL:-http://localhost:8080}"}   # адрес для меню, не секрет
     env = crm["crm"]["environment"]
     assert env["UZNAT_URL"] == "http://admin-api:8001" and env["UZNAT_TOKEN"] == "${CRM_INTEGRATION_TOKEN:-}"
     assert all(not str(p).startswith("0.0.0.0") for p in crm["crm"]["ports"])

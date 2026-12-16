@@ -87,6 +87,9 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
             <?php foreach ($sections as $key => $s): ?>
                 <?php if ($key !== 'settings'): ?><?= $navLink($s) ?><?php endif; ?>
             <?php endforeach; ?>
+            <?php if (($uznatUrl = \App\Services\Uznat::publicUrl()) !== ''): ?>
+                <a href="<?= View::e($uznatUrl) ?>/products.html" class="snav snav--uznat c-goods" target="_blank" rel="noopener"><span class="snav__ico"><?= Icon::svg('camera') ?></span><span class="snav__t"><?= t('nav.uznat') ?></span></a>
+            <?php endif; ?>
             <span class="snav-grow" aria-hidden="true"></span>
             <?php if (isset($sections['settings'])): ?><?= $navLink($sections['settings']) ?><?php endif; ?>
         </nav>

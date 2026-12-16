@@ -8,6 +8,7 @@
     "nav.identify": "Aniqlash",
     "nav.products": "Mahsulotlar",
     "nav.settings": "Sozlamalar",
+    "nav.crm": "CRM",
     "lang.title": "Til",
     "common.save": "Saqlash",
     "common.cancel": "Bekor qilish",

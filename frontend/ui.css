@@ -143,7 +143,8 @@ a.btn { text-decoration: none; text-align: center; }                      /* к�
 .plist__badge { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 0.3rem; background: var(--action); color: var(--on-action); border-radius: var(--r-pill); font-size: var(--fs-xs); }
 .plist__body { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .plist__backdrop { display: none; }
-.plist__filters { position: sticky; top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-tag); box-shadow: var(--shadow-card); }
+/* Панель фильтров прилипает и листается сама (не длиннее экрана): длинный список категорий не уезжает вместе со страницей. */
+.plist__filters { position: sticky; top: var(--sp-4); max-height: calc(100vh - 2 * var(--sp-4)); max-height: calc(100dvh - 2 * var(--sp-4)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-tag); box-shadow: var(--shadow-card); }
 .filters__head { display: flex; align-items: center; justify-content: space-between; }
 .filters__title { font-size: var(--fs-l); }
 .filters__group { border: 0; display: flex; flex-direction: column; min-width: 0; }

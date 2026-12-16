@@ -40,6 +40,18 @@ final class Uznat
         return ['url' => rtrim(trim($url), '/'), 'token' => trim($token)];
     }
 
+    /**
+     * Адрес «Узнать товар» для БРАУЗЕРА (пункт меню «Узнать товар»): config['uznat']['public_url'] или UZNAT_PUBLIC_URL.
+     * Не путать с url — тот для запросов CRM изнутри (в Docker это http://admin-api:8001, браузеру он не откроется).
+     * Пусто или не http(s) — пункта в меню нет.
+     */
+    public static function publicUrl(): string
+    {
+        $cfg = Config::get('uznat', []);
+        $url = trim((string) ((is_array($cfg) ? ($cfg['public_url'] ?? '') : '') ?: (getenv('UZNAT_PUBLIC_URL') ?: '')));
+        return preg_match('#^https?://[^\s"\'<>]+$#i', $url) === 1 ? rtrim($url, '/') : '';
+    }
+
     public static function enabled(): bool
     {
         $s = self::settings();

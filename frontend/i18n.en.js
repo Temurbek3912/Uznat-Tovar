@@ -8,6 +8,7 @@
     "nav.identify": "Identify",
     "nav.products": "Products",
     "nav.settings": "Settings",
+    "nav.crm": "CRM",
     "lang.title": "Language",
     "common.save": "Save",
     "common.cancel": "Cancel",

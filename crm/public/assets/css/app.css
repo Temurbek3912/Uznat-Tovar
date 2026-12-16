@@ -1855,6 +1855,10 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
 .sell-scan > kbd { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
 .sell-scan__cam { position: absolute; right: 52px; top: 50%; transform: translateY(-50%); }
 .sell-scan__cam[hidden] { display: none; }
+/* «Узнать по фото» (связка с «Узнать товар»): кнопка левее камеры, поле шире справа */
+.sell-scan__photo { position: absolute; right: 96px; top: 50%; transform: translateY(-50%); color: var(--sell); }
+.sell-scan__photo[aria-busy="true"] { opacity: .55; cursor: progress; }
+.sell-scan:has(.sell-scan__photo) input { padding-right: 140px; }
 .sell-scan .search-dropdown { max-height: min(60vh, 460px); overflow-y: auto; }
 .sell-pitem { display: flex; gap: 10px; align-items: center; }
 .sell-thumb { width: 36px; height: 36px; flex: none; border-radius: var(--r-sm); object-fit: cover; display: inline-grid; place-items: center;
@@ -1945,6 +1949,8 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .sell-scan input { padding-right: 52px; font-size: 16px; }
   .sell-scan > kbd { display: none; }
   .sell-scan__cam { right: 6px; }
+  .sell-scan__photo { right: 48px; }
+  .sell-scan:has(.sell-scan__photo) input { padding-right: 96px; }
   .sell-cats { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .sell-cat { flex: none; }
   .sell-panel { padding: 14px; }

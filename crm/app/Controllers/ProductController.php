@@ -234,6 +234,8 @@ class ProductController
         }
 
         Activity::log('create', 'product', $productId, "model={$model}, barcode={$barcode}, qty={$qty}");
+        // Копия в «Узнать товар» (если связка настроена); без фото там товар не заводится — уйдёт, когда фото добавят.
+        \App\Services\Uznat::pushQuietly($db, (int) $productId);
 
         if ($print && $qty > 0) {
             header('Location: /barcodes?pick=' . $productId . '&n=' . min(LabelSettings::MAX_LABELS, $qty));
@@ -476,6 +478,8 @@ class ProductController
         ]);
 
         Activity::log('update', 'product', $id, "model={$model}");
+        // Копия в «Узнать товар» (если связка настроена): новое фото — только если его загрузили сейчас.
+        \App\Services\Uznat::pushQuietly($db, $id, $photoPathOrError !== '');
 
         header('Location: /products');
         exit;

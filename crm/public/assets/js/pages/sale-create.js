@@ -208,6 +208,65 @@
         if (q) { addByCode(q); }
     });
 
+    // «Узнать по фото» (связка с «Узнать товар»): снимок -> CRM -> «Узнать товар» -> номера товаров -> те же карточки, что у
+    // поиска (/products/search?ids=). Узнан уверенно — сразу в корзину (или выбор размера); «похоже» — список на выбор.
+    var photoBtn = document.getElementById('photoIdentify');
+    var photoFile = document.getElementById('photoIdentifyFile');
+    function photoNote(text) { showSearchNote(text); }
+    function photoChoose(items) {
+        renderProductDropdown(items);
+        var head = document.createElement('div');
+        head.className = 'item muted';
+        head.setAttribute('role', 'status');    // заголовок списка, без обработчика клика (как подсказка showSearchNote)
+        head.textContent = MSG.photoChoose;
+        productResults.insertBefore(head, productResults.firstChild);
+    }
+    function photoAnswer(ans) {
+        var ids = (ans && ans.ids) || [];
+        if (!ans || ans.status === 'error') { photoNote(MSG.photoError); return; }
+        if (ans.status === 'empty_catalog') { photoNote(MSG.photoEmpty); return; }
+        if (!ids.length) { photoNote(MSG.photoUnknown); return; }
+        var gen = ++searchGen;
+        fetch('/products/search?ids=' + ids.map(Number).join(','), { credentials: 'same-origin' })
+            .then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); })
+            .then(function (items) {
+                if (gen !== searchGen) { return; }
+                var byId = {};
+                items.forEach(function (p) { byId[Number(p.id)] = p; });
+                var ordered = ids.map(function (id) { return byId[Number(id)]; }).filter(Boolean);   // порядок «Узнать товар»: лучший первым
+                if (!ordered.length) { photoNote(MSG.photoUnknown); return; }
+                if (ans.status === 'matched') {
+                    var one = ordered[0];
+                    if (hasSizes(one) && !onlyInWarehouse(one)) { showSizePick(one); return; }
+                    if (!addToCart(one)) { return; }
+                    productResults.style.display = 'none';
+                    focusSearchQuietly();
+                    return;
+                }
+                photoChoose(ordered);
+            })
+            .catch(function () { if (gen === searchGen) photoNote(MSG.searchFailed); });
+    }
+    if (photoBtn && photoFile) {
+        photoBtn.addEventListener('click', function () { photoFile.value = ''; photoFile.click(); });
+        photoFile.addEventListener('change', function () {
+            var f = photoFile.files && photoFile.files[0];
+            if (!f) { return; }
+            var body = new FormData();
+            body.append('_csrf', D.csrf || '');
+            body.append('photo', f, f.name || 'photo.jpg');
+            photoBtn.disabled = true;
+            photoBtn.setAttribute('aria-busy', 'true');
+            onProductInput.cancel(); searchGen++;
+            photoNote(MSG.photoWait);
+            fetch('/sales/identify-photo', { method: 'POST', body: body, credentials: 'same-origin' })
+                .then(function (r) { return r.json().catch(function () { return { status: 'error' }; }); })
+                .then(photoAnswer)
+                .catch(function () { photoNote(MSG.photoError); })
+                .then(function () { photoBtn.disabled = false; photoBtn.removeAttribute('aria-busy'); });
+        });
+    }
+
     Array.prototype.forEach.call(document.querySelectorAll('.sell-cat'), function (b) {
         b.addEventListener('click', function () {
             activeCat = b.getAttribute('data-cat') || '';

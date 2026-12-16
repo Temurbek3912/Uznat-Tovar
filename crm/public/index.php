@@ -233,6 +233,10 @@ $sales = new SaleController();
 $router->get('/reports/sales', [$sales, 'index']);   // было /sales (POST /sales — продажа — на месте)
 $router->get('/sales/create', [$sales, 'create']);
 $router->post('/sales', [$sales, 'store']);
+// Связка с «Узнать товар»: товар по фото на «Продать» и выгрузка всех товаров (app/Services/Uznat.php)
+$uznat = new \App\Controllers\UznatController();
+$router->post('/sales/identify-photo', [$uznat, 'identifyPhoto']);
+$router->post('/settings/uznat/sync', [$uznat, 'syncAll']);
 $router->get('/sales/{id}/receipt', function (string $id) use ($sales) {
     $sales->receipt((int) $id);
 });

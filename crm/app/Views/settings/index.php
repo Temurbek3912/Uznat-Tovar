@@ -317,6 +317,23 @@ if (!isset($sections[$tab])) {
             <a href="/settings/backup.sql" class="ui-btn"><?= Icon::svg('cloud') ?> <?= t('settings.download_backup') ?></a>
         </div>
 
+        <?php if (Auth::can('products.manage')): ?>
+        <div class="ui-card set-card" id="uznat">
+            <h2 class="set-h"><?= t('uznat.title') ?> <?= Icon::svg('camera', '', 1.6) ?></h2>
+            <p class="rp-muted"><?= t('uznat.desc') ?></p>
+            <?php if (\App\Services\Uznat::enabled()): ?>
+                <p><span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('uznat.on') ?></span> <code><?= View::e(\App\Services\Uznat::settings()['url']) ?></code></p>
+                <form method="post" action="/settings/uznat/sync">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="ui-btn ui-btn--accent"><?= t('uznat.sync_all') ?></button>
+                </form>
+                <p class="rp-muted set-gap"><?= t('uznat.sync_hint') ?></p>
+            <?php else: ?>
+                <p class="rp-muted"><?= t('uznat.off') ?></p>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
         <div class="ui-card set-card set-wide">
             <h2 class="set-h"><?= t('restore.title') ?></h2>
             <p class="rp-muted"><?= t('restore.desc') ?></p>

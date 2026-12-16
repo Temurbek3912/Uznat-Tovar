@@ -42,6 +42,10 @@ $canCreateClient = Auth::can('clients.create');
             <span class="sell-scan__ico" aria-hidden="true"><?= Icon::svg('scan', '', 1.8) ?></span>
             <input type="text" id="productSearch" placeholder="<?= t('sell.scan_placeholder') ?>" aria-label="<?= t('sell.scan_placeholder') ?>" aria-keyshortcuts="F2" autocomplete="off" autofocus>
             <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon sell-scan__cam" id="scanCamera" hidden title="<?= t('sell.camera') ?>" aria-label="<?= t('sell.camera') ?>"><?= Icon::svg('camera') ?></button>
+            <?php if (\App\Services\Uznat::enabled()): ?>
+            <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon sell-scan__photo" id="photoIdentify" title="<?= t('sell.photo') ?>" aria-label="<?= t('sell.photo') ?>"><?= Icon::svg('sparkle') ?></button>
+            <input type="file" id="photoIdentifyFile" accept="image/*" capture="environment" hidden>
+            <?php endif; ?>
             <kbd>F2</kbd>
             <div id="productResults" class="search-dropdown"></div>
         </div>
@@ -236,6 +240,13 @@ $canCreateClient = Auth::can('clients.create');
         'camDenied'   => t('camera.denied'),
         'exact'       => t('sell.exact'),
         'items'       => t('sell.items', ['n' => '{n}']),
+        // «Узнать по фото» (связка с «Узнать товар», app/Services/Uznat.php)
+        'photoWait'    => t('sell.photo_wait'),
+        'photoUnknown' => t('sell.photo_unknown'),
+        'photoChoose'  => t('sell.photo_choose'),
+        'photoEmpty'   => t('sell.photo_empty'),
+        'photoError'   => t('sell.photo_error'),
     ],
+    'csrf'           => \App\Core\Csrf::token(),
 ]) ?>
 <script src="/assets/js/pages/sale-create.js"></script>

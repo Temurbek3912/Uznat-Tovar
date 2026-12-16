@@ -29,6 +29,11 @@ return [
     'company' => [
         'name' => 'ShopBase', // своё название владелец задаёт в «Настройки → Магазин»
     ],
+    // Связка с «Узнать товар» (app/Services/Uznat.php): docker-compose.crm.yml в корне задаёт UZNAT_URL и UZNAT_TOKEN.
+    'uznat' => [
+        'url'   => getenv('UZNAT_URL') ?: '',
+        'token' => getenv('UZNAT_TOKEN') ?: '',
+    ],
     'force_https_cookies'   => false,
     'login_max_attempts'    => 5,
     'login_lockout_minutes' => 15,

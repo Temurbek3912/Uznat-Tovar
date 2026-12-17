@@ -158,15 +158,21 @@
     var b = el("button", "shoplist__item");
     b.setAttribute("type", "button");
     var pic = el("span", "shoplist__pic");
+    // Нет фото — крупная первая буква названия на фирменном фоне, а не пустой серый квадрат
+    var initial = function () {
+      var n = el("span", "shoplist__initial", String(item.name || "").trim().charAt(0) || "·");
+      n.setAttribute("aria-hidden", "true");
+      return n;
+    };
     if (item.has_photo && item.ref) {
       var img = doc.createElement("img");
       img.setAttribute("src", photoUrl(item.ref));
       img.setAttribute("alt", "");
       img.setAttribute("loading", "lazy");
       img.setAttribute("decoding", "async");
-      img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); });
+      img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); pic.appendChild(initial()); });
       pic.appendChild(img);
-    }
+    } else pic.appendChild(initial());
     b.appendChild(pic);
     var text = el("span", "shoplist__text");
     if (item.brand) text.appendChild(el("span", "shoplist__brand", item.brand));

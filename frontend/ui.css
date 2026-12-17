@@ -432,3 +432,37 @@ button.rail__item { width: 100%; background: none; border: 0; font: inherit; fon
 .chat__card--done .chat__card-state, .chat__card--undone .chat__card-state { color: var(--ok); font-weight: var(--fw-bold); }
 .chat__card--cancelled { opacity: .7; }
 .chat__memory--full .chat__memory-text { color: var(--ink); }
+
+/* ---------- «Помощник»: выдвижная панель «Подсказки» (подсказки и сводки) и кнопка со счётчиком ---------- */
+.insights-btn { position: relative; gap: var(--sp-2); }
+.insights-btn[hidden] { display: none; }
+.insights-btn__ico { display: inline-flex; }
+.insights-btn__badge { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 0.35rem; border-radius: var(--r-pill);
+  background: var(--danger); color: var(--bg); font-size: var(--fs-xs); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums;
+  animation: insights-pop var(--dur-slow) var(--ease-out); }
+.insights-btn__badge[hidden] { display: none; }
+.insights-btn[aria-expanded="true"] { background: var(--action-soft); border-color: var(--action); color: var(--action-ink); }
+.drawer-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-sheet) - 1); background: rgba(0, 0, 0, 0.4); animation: insights-fade var(--dur) var(--ease-out); }
+.drawer-backdrop[hidden] { display: none; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-sheet); width: min(26rem, 92vw); display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-5); overflow-y: auto; overscroll-behavior: contain; background: var(--bg); border-left: 1px solid var(--line); box-shadow: var(--shadow-sheet);
+  animation: insights-in-right var(--dur) var(--ease-out); }
+.drawer[hidden] { display: none; }
+.drawer__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.drawer__title { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-tight); }
+.drawer__title:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: var(--r-s); }
+.drawer__lead { margin: 0; color: var(--ink-muted); font-size: var(--fs-s); }
+.drawer__body { display: flex; flex-direction: column; gap: var(--sp-3); }
+.drawer__body .scan-summary { margin-bottom: 0; background: var(--surface); border-color: var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-card); padding: var(--sp-4); }
+.drawer__body .hints { border-left: 4px solid var(--action); }
+body[data-drawer="open"] { overflow: hidden; }
+@keyframes insights-in-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes insights-in-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes insights-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes insights-pop { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: none; } }
+@media (max-width: 720px) {
+  .drawer { top: auto; left: 0; width: auto; max-height: 85vh; max-height: 85dvh; border-left: 0; border-radius: var(--r-l) var(--r-l) 0 0;
+    padding-bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px)); animation-name: insights-in-up; }
+  .insights-btn__label { display: none; }                              /* на телефоне — значок и счётчик */
+}
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer-backdrop, .insights-btn__badge { animation: none; } }

@@ -19,9 +19,21 @@
   <main class="main">
     <header class="topbar">
       <h1 class="topbar__title" data-i18n="nav.assistant">Помощник</h1>
-      <div class="topbar__tools"><span id="langHost"></span><button type="button" class="icon-btn" id="themeBtn"></button></div>
+      <div class="topbar__tools">
+        <button type="button" class="btn btn--secondary insights-btn" id="insightsBtn" aria-expanded="false" aria-controls="insights" hidden><span class="insights-btn__ico" id="insightsIco" aria-hidden="true"></span><span class="insights-btn__label" data-i18n="assistant.insights_btn">Подсказки</span><span class="insights-btn__badge" id="insightsCount" hidden></span></button>
+        <span id="langHost"></span><button type="button" class="icon-btn" id="themeBtn"></button>
+      </div>
     </header>
     <div class="area">
+      <!-- Подсказки и сводки помощника — в выдвижной панели (кнопка «Подсказки» вверху со счётчиком), а не стопкой над перепиской -->
+      <div class="drawer-backdrop" id="insightsBackdrop" hidden></div>
+      <aside class="drawer" id="insights" aria-labelledby="insightsTitle" hidden>
+        <div class="drawer__head">
+          <h2 class="drawer__title" id="insightsTitle" tabindex="-1" data-i18n="assistant.insights_title">Подсказки и сводки</h2>
+          <button type="button" class="icon-btn" id="insightsClose" aria-label="Закрыть" data-i18n-attr="aria-label:assistant.insights_close"></button>
+        </div>
+        <p class="drawer__lead" data-i18n="assistant.insights_lead">Программа сама следит за каталогом и покупателями и подсказывает, что поправить. Ничего не меняет без вас.</p>
+        <div class="drawer__body">
       <section class="notice scan-summary hints" id="hints" aria-labelledby="hintsTitle" hidden>
         <h2 class="notice__title scan-summary__title" id="hintsTitle" data-i18n="assistant.hints_title">Подсказки</h2>
         <div id="hintBody" aria-live="polite"></div>
@@ -37,6 +49,8 @@
         <h2 class="notice__title scan-summary__title" id="shoppersTitle" data-i18n="assistant.shoppers_title">Что делают покупатели</h2>
         <div id="shopBody" aria-live="polite"></div>
       </section>
+        </div>
+      </aside>
       <p class="hint" id="note" hidden></p>
       <section class="chat" id="chatArea" hidden>
         <p class="hint" data-i18n="assistant.intro">Спросите о товарах обычными словами. Помощник смотрит и считает, а изменить товар только предлагает: меняется он, когда вы нажмёте «Сделать».</p>

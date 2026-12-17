@@ -33,7 +33,7 @@ function checkPath(d) {
   const NAMES = Icons.names();
 
   await test("набор значков: нужные для интерфейса есть", async () => {
-    for (const n of ["viewfinder", "list", "sliders", "camera", "refresh", "check", "help", "search-off", "plus", "x", "alert", "globe", "sun", "moon", "monitor", "chevron"]) assert.ok(Icons.has(n), n);
+    for (const n of ["viewfinder", "list", "sliders", "camera", "refresh", "check", "help", "search-off", "plus", "x", "alert", "globe", "sun", "moon", "monitor", "chevron", "shield", "bag", "archive", "cpu"]) assert.ok(Icons.has(n), n);
   });
 
   await test("у каждого значка есть фигуры, а контуры и координаты корректны и лежат внутри рамки 24×24", async () => {

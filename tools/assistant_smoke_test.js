@@ -283,4 +283,37 @@ test("подсказки сверху страницы: текст с число
     .forEach((k) => tr(k));
 });
 
+test("выдвижная панель «Подсказки»: кнопка со счётчиком только когда есть что показать; Esc, крестик, затемнение; фокус туда и обратно", () => {
+  const { FakeDocument, parseHtml } = require("./fake_dom.js");
+  const html = require("fs").readFileSync(path.join(__dirname, "..", "frontend", "assistant.html"), "utf8");
+  const doc = new FakeDocument();
+  parseHtml(doc, html);
+  const keys = [];
+  doc.addEventListener = (type, fn) => { if (type === "keydown") keys.push(fn); };
+  const $ = (id) => doc.getElementById(id);
+  for (const id of ["hints", "scans", "shoppers"]) assert.ok($("insights").querySelector("#" + id), `${id} — внутри панели`);
+  assert.ok(!$("chatArea").parentNode.matches("#insights"), "переписка — не в панели");
+  const d = Assistant.drawer(doc, { label: (n) => "подсказок: " + n });
+  const hidden = (id) => $(id).hasAttribute("hidden");
+  assert.ok(hidden("insightsBtn") && hidden("insights") && hidden("insightsBackdrop"), "сначала показывать нечего — кнопки нет");
+  $("hints").removeAttribute("hidden"); d.sync(3);
+  assert.ok(!hidden("insightsBtn"));
+  assert.strictEqual($("insightsCount").textContent, "3"); assert.ok(!hidden("insightsCount"));
+  assert.strictEqual($("insightsBtn").getAttribute("title"), "подсказок: 3");
+  $("insightsBtn").click();
+  assert.ok(d.isOpen() && !hidden("insights") && !hidden("insightsBackdrop"));
+  assert.strictEqual($("insightsBtn").getAttribute("aria-expanded"), "true");
+  assert.strictEqual(doc.activeElement, $("insightsTitle"), "фокус — на заголовок панели");
+  assert.strictEqual(doc.body.getAttribute("data-drawer"), "open");
+  keys.forEach((fn) => fn({ key: "Escape" }));
+  assert.ok(!d.isOpen() && hidden("insights")); assert.strictEqual(doc.activeElement, $("insightsBtn"), "фокус вернулся на кнопку");
+  $("insightsBtn").click(); $("insightsBackdrop").click(); assert.ok(!d.isOpen(), "клик по затемнению закрывает");
+  $("insightsBtn").click(); $("insightsClose").click(); assert.ok(!d.isOpen(), "крестик закрывает");
+  d.sync(0); assert.ok(hidden("insightsCount"), "нет подсказок — нет счётчика"); assert.ok(!hidden("insightsBtn"), "сводки остаются — кнопка остаётся");
+  d.sync(250); assert.strictEqual($("insightsCount").textContent, "99+");
+  $("insightsBtn").click(); $("hints").setAttribute("hidden", ""); d.sync();
+  assert.ok(hidden("insightsBtn") && !d.isOpen(), "всё скрыто — кнопки нет, панель закрыта");
+  for (const k of ["insights_btn", "insights_title", "insights_lead", "insights_close", "insights_count"]) assert.ok(ruSrc.includes(`"assistant.${k}"`), k);
+});
+
 console.log(`\n${passed} passed`);

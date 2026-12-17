@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макет: новая продажа — POS</title>
+<link rel="stylesheet" href="../../public/assets/css/app.css">
+<style>
+  .pos { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:1.2rem; align-items:start; }
+  .pos .card { margin:0; }
+  .pos-search { display:flex; align-items:center; gap:10px; border:2px solid var(--brand-plum); border-radius:var(--radius-md); padding:13px 16px; font-size:16px; color:var(--ink-muted); background:var(--surface); box-shadow:0 0 0 4px var(--brand-plum-light); }
+  .pos-search svg { width:20px; height:20px; }
+  .pos-search .kbd { margin-left:auto; }
+  .cart { margin-top:14px; }
+  .cart td { vertical-align:middle; }
+  .stepper { display:inline-flex; align-items:center; border:1.5px solid var(--border-strong); border-radius:var(--radius-sm); overflow:hidden; }
+  .stepper button { width:32px; height:34px; border:0; background:var(--surface-2); font-size:17px; cursor:pointer; }
+  .stepper span { min-width:34px; text-align:center; font-weight:700; }
+  .credit-toggle { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--ink-secondary); }
+  .credit-toggle input { width:auto; }
+  .x { color:var(--danger); border:0; background:none; font-size:18px; cursor:pointer; }
+  .panel { position:sticky; top:16px; display:grid; gap:12px; }
+  .panel h4 { margin:0 0 8px; font:600 13px/1.3 var(--font-body); color:var(--ink-secondary); text-transform:uppercase; letter-spacing:.03em; display:flex; align-items:center; gap:8px; }
+  .panel h4 .kbd { margin-left:auto; text-transform:none; letter-spacing:0; }
+  .client-chip { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--radius-sm); background:var(--brand-plum-light); }
+  .client-chip .av { width:34px; height:34px; border-radius:50%; background:#7b4c8a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; }
+  .client-chip small { display:block; color:var(--ink-secondary); }
+  .client-chip .warn { margin-left:auto; }
+  .line { display:flex; justify-content:space-between; font-size:14px; padding:3px 0; }
+  .line.big { font:800 26px/1.2 var(--font-display); color:var(--accent-dark); padding-top:8px; border-top:1px solid var(--border); margin-top:6px; }
+  .line.disc { color:var(--success); }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .change { background:var(--success-bg); color:var(--success); border-radius:var(--radius-sm); padding:10px 12px; font-weight:700; display:flex; justify-content:space-between; }
+  .note { margin-top:1.5rem; padding:14px 16px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); font-size:13.5px; color:var(--ink-secondary); background:var(--surface); }
+  @media (max-width: 1000px) { .pos { grid-template-columns:1fr; } .panel { position:static; } }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar"><div class="brand"><img src="../../public/assets/img/logo.gif" alt=""></div>
+    <nav><a href="#">Главная</a><div class="nav-divider"></div><a class="active" href="#">Новая продажа</a><a href="#">Клиенты</a><a href="#">Товары</a><a href="#">Продажи</a><a href="#">Долги</a></nav></aside>
+  <main class="main">
+    <div class="topbar"><div><h1>Новая продажа</h1><p class="topbar-sub">Сканируйте штрихкод или ищите по названию.</p></div></div>
+    <div class="pos">
+      <section class="card">
+        <div class="pos-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M20 20l-4.8-4.8"/></svg> Штрихкод или название товара… <span class="kbd">F2</span></div>
+        <table class="data cart">
+          <thead><tr><th>Товар</th><th class="num">Цена</th><th>Кол-во</th><th class="num">Сумма</th><th>В долг</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><strong>Платье летнее, M</strong><span class="sub">на складе 4</span></td><td class="num">450 000</td><td><span class="stepper"><button>−</button><span>1</span><button>+</button></span></td><td class="num"><strong>450 000</strong></td><td><label class="credit-toggle"><input type="checkbox" checked> в долг</label></td><td><button class="x" aria-label="Удалить">×</button></td></tr>
+            <tr class="just-added"><td><strong>Джинсы классика, 30</strong><span class="sub">на складе 2</span></td><td class="num">380 000</td><td><span class="stepper"><button>−</button><span>2</span><button>+</button></span></td><td class="num"><strong>760 000</strong></td><td><label class="credit-toggle"><input type="checkbox" checked> в долг</label></td><td><button class="x" aria-label="Удалить">×</button></td></tr>
+            <tr><td><strong>Ремень кожаный</strong><span class="sub">на складе 9</span></td><td class="num">90 000</td><td><span class="stepper"><button>−</button><span>1</span><button>+</button></span></td><td class="num"><strong>90 000</strong></td><td><label class="credit-toggle"><input type="checkbox"> в долг</label></td><td><button class="x" aria-label="Удалить">×</button></td></tr>
+          </tbody>
+        </table>
+        <p class="field-hint" style="margin:10px 4px 0;">Enter после скана добавляет товар · повторный скан — +1 шт. · Del — удалить выбранную строку</p>
+      </section>
+
+      <aside class="panel">
+        <section class="card">
+          <h4>Клиент <span class="kbd">F4</span></h4>
+          <div class="client-chip"><span class="av">Z</span><div><strong>Zarina Yusupova</strong><small>+998 97 712 34 56</small></div><span class="badge danger warn">долг 1 994 000 · просрочка</span></div>
+        </section>
+        <section class="card">
+          <h4>Итог</h4>
+          <div class="line"><span>Товары (4 шт.)</span><span>1 300 000 сум</span></div>
+          <div class="line disc"><span>Скидка 5% <a href="#">изменить</a></span><span>−65 000 сум</span></div>
+          <div class="line big"><span>К оплате</span><span>1 235 000 сум</span></div>
+          <div class="line"><span>сейчас (ремень)</span><span>85 500 сум</span></div>
+          <div class="line"><span>в рассрочку</span><span>1 149 500 сум</span></div>
+        </section>
+        <section class="card">
+          <h4>Рассрочка</h4>
+          <div class="row2">
+            <div class="field" style="margin:0"><label>Месяцев</label><div class="segmented" style="display:flex"><a>3</a><a class="active">6</a><a>9</a><a>12</a></div></div>
+            <div class="field" style="margin:0"><label>Первый взнос</label><input type="text" value="200 000"></div>
+          </div>
+          <p class="field-hint">Ежемесячно ≈ <strong>158 250 сум</strong>, первый платёж 18.12.2026</p>
+        </section>
+        <section class="card">
+          <h4>Оплата сейчас: 285 500 сум</h4>
+          <div class="segmented" style="display:flex; margin-bottom:10px;"><a class="active" style="flex:1;justify-content:center">Наличные</a><a style="flex:1;justify-content:center">Карта</a></div>
+          <div class="field" style="margin-bottom:8px"><label>Получено от клиента</label><input type="text" value="300 000"></div>
+          <div class="change"><span>Сдача</span><span>14 500 сум</span></div>
+        </section>
+        <button class="btn btn-accent btn-lg btn-block">Оформить продажу <span class="kbd">F9</span></button>
+      </aside>
+    </div>
+    <div class="note"><strong>Поведение.</strong> Кнопка «Оформить» неактивна при пустой корзине. «Получено» и «Сдача» — только подсказка кассиру, в базу не пишутся.
+      Скидка (% или сумой) — только владельцу и менеджеру, раскладывается по ценам строк и попадает в журнал как изменение цены; кассиру блока скидки нет.
+      Клиент выбирается поиском (F4) или приходит из карточки клиента («Новая продажа»). Esc закрывает списки поиска.</div>
+  </main>
+</div>
+</body>
+</html>

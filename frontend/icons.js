@@ -37,7 +37,13 @@
     activity: [["polyline", { points: "22 12 18 12 15 21 9 3 6 12 2 12" }]],
     "log-out": [P("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"), ["polyline", { points: "16 17 21 12 16 7" }], L(21, 12, 9, 12)],
     search: [C(11, 11, 8), L(21, 21, 16.65, 16.65)],
-    lock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2, ry: 2 }], P("M7 11V7a5 5 0 0 1 10 0v4")]
+    lock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2, ry: 2 }], P("M7 11V7a5 5 0 0 1 10 0v4")],
+    // редизайн 2026-12-16: разделы «Настроек» (вход и безопасность, магазин, резервные копии, ИИ-помощник)
+    shield: [P("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z")],
+    bag: [P("M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"), L(3, 6, 21, 6), P("M16 10a4 4 0 0 1-8 0")],
+    archive: [["polyline", { points: "21 8 21 21 3 21 3 8" }], ["rect", { x: 1, y: 3, width: 22, height: 5 }], L(10, 12, 14, 12)],
+    cpu: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 2, ry: 2 }], ["rect", { x: 9, y: 9, width: 6, height: 6 }], L(9, 1, 9, 4), L(15, 1, 15, 4), L(9, 20, 9, 23), L(15, 20, 15, 23),
+      L(20, 9, 23, 9), L(20, 14, 23, 14), L(1, 9, 4, 9), L(1, 14, 4, 14)]
   };
 
   function has(name) { return Object.prototype.hasOwnProperty.call(SHAPES, name); }

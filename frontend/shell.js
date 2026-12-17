@@ -13,7 +13,7 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
-  var TOKEN_KEY = "shelf_audit_token", ROLE_KEY = "shelf_audit_role", PERMS_KEY = "shelf_audit_perms", NAME_KEY = "shelf_audit_name";
+  var TOKEN_KEY = "shelf_audit_token", ROLE_KEY = "shelf_audit_role", PERMS_KEY = "shelf_audit_perms", NAME_KEY = "shelf_audit_name", CRM_KEY = "shelf_audit_crm";
 
   // group: main — работа с товарами и магазином; tools — проверка и служебное. mobile — показывать в нижней панели телефона.
   var ITEMS = [
@@ -46,6 +46,11 @@
     if (page === "settings.html") return "settings";
     return null;
   }
+  /** Адрес CRM для пункта «CRM» (crm_url из /auth/me): только http(s)://…; иначе null — пункта нет. */
+  function crmUrl(value) {
+    var s = typeof value === "string" ? value.trim() : "";
+    return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s.replace(/\/+$/, "") : null;
+  }
   function parsePerms(text) {
     try { var v = JSON.parse(text || "null"); return Array.isArray(v) ? v : null; } catch (e) { return null; }
   }
@@ -66,7 +71,7 @@
       catch (e) { /* без sessionStorage меню строится после запроса /auth/me */ }
       return null;
     }
-    var me = { perms: parsePerms(store(PERMS_KEY)), role: store(ROLE_KEY), name: store(NAME_KEY) };
+    var me = { perms: parsePerms(store(PERMS_KEY)), role: store(ROLE_KEY), name: store(NAME_KEY), crm: crmUrl(store(CRM_KEY)) };
 
     function el(tag, cls, text) {
       var n = doc.createElement(tag);
@@ -95,6 +100,18 @@
         a.appendChild(el("span", "rail__label", t(item.label)));
         nav.appendChild(a);
       });
+      // Связка с CRM (CRM_URL на сервере): переход в CRM в новой вкладке — у программ разные входы.
+      if (me.crm) {
+        nav.appendChild(el("div", "rail__sep"));
+        var crm = el("a", "rail__item rail__item--wide");
+        crm.setAttribute("href", me.crm + "/");
+        crm.setAttribute("target", "_blank");
+        crm.setAttribute("rel", "noopener");
+        crm.setAttribute("id", "shellCrm");
+        crm.appendChild(icon("monitor"));
+        crm.appendChild(el("span", "rail__label", t("nav.crm")));
+        nav.appendChild(crm);
+      }
       var foot = el("div", "rail__foot");
       if (me.name) {
         var who = el("div", "rail__who");
@@ -111,7 +128,7 @@
     }
     function logout() {
       return auth.logout().then(function () {
-        [ROLE_KEY, PERMS_KEY, NAME_KEY].forEach(function (k) { store(k, null); });
+        [ROLE_KEY, PERMS_KEY, NAME_KEY, CRM_KEY].forEach(function (k) { store(k, null); });
         win.location.replace("login.html");
       });
     }
@@ -119,8 +136,10 @@
       if (!auth.getToken()) return Promise.resolve(null);
       return auth.me().then(function (r) {
         if (r.status !== "ok") return null;
-        me = { perms: Array.isArray(r.me.permissions) ? r.me.permissions : [], role: r.me.role || null, name: r.me.username || null };
+        me = { perms: Array.isArray(r.me.permissions) ? r.me.permissions : [], role: r.me.role || null, name: r.me.username || null,
+               crm: crmUrl(r.me.crm_url) };
         store(PERMS_KEY, JSON.stringify(me.perms)); store(ROLE_KEY, me.role || null); store(NAME_KEY, me.name || null);
+        store(CRM_KEY, me.crm || null);
         render();
         return r.me;
       });
@@ -145,6 +164,6 @@
     return { ready: ready, render: render, logout: logout };
   }
 
-  return { ITEMS: ITEMS, itemsFor: itemsFor, activeId: activeId, start: start,
+  return { ITEMS: ITEMS, itemsFor: itemsFor, activeId: activeId, crmUrl: crmUrl, start: start,
            KEYS: { TOKEN_KEY: TOKEN_KEY, ROLE_KEY: ROLE_KEY, PERMS_KEY: PERMS_KEY, NAME_KEY: NAME_KEY } };
 });

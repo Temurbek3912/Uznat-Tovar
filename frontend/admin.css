@@ -43,7 +43,7 @@ main.adm { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 7
 .adm .badge.error, .adm .badge.failed { background: var(--badbg); color: var(--bad); }
 .adm .badge.warn, .adm .badge.queued, .adm .badge.processing { background: var(--warnbg); color: var(--ink); }
 .adm .mute { color: var(--mute); } .adm .err { color: var(--bad); } .adm .okc { color: var(--ok); }
-.adm code { background: var(--surface-2); border-radius: var(--r-tag); padding: 1px 5px; font-size: var(--fs-xs); word-break: break-all; }
+.adm code { background: var(--surface-2); border-radius: var(--r-s); padding: 1px 5px; font-size: var(--fs-xs); word-break: break-all; }
 .adm .empty { text-align: center; color: var(--mute); padding: var(--sp-6) var(--sp-3); }
 .adm .banner { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-m); margin-bottom: var(--sp-3); background: var(--warnbg); color: var(--ink); }
 .adm .banner.bad { background: var(--badbg); color: var(--bad); }

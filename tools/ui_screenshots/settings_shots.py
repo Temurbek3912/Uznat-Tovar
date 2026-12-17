@@ -71,7 +71,8 @@ def run_variant(browser, base: str, out: pathlib.Path, variant: str, full: bool)
     page.on("requestfailed", lambda r: problems.append(f"request failed: {r.url}"))
     api_log: list[str] = []
     page.route("**/api/**", lambda route: fake_api(route, api_log))
-    page.goto(f"{base}/settings.html")
+    # «Учётная запись» с 2026-12-16 — в разделе «Вход и безопасность» (вкладки); сценарии входа открывают его сразу адресом
+    page.goto(f"{base}/settings.html" + ("#/security" if scenario in ("admin", "signin") else ""))
     page.wait_for_timeout(500)
     for leftover in ("#voiceSelect", "#voiceTest", "#voiceInfo", "#speakToggle", "#speakPrice"):
         if page.locator(leftover).count():

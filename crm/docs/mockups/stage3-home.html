@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макет: главная — рабочий стол дня</title>
+<link rel="stylesheet" href="../../public/assets/css/app.css">
+<style>
+  /* только для макета */
+  .mk-search { display:flex; align-items:center; gap:10px; background:var(--surface); border:1.5px solid var(--border-strong); border-radius:var(--radius-md); padding:12px 16px; color:var(--ink-muted); font-size:15px; box-shadow:var(--shadow-xs); }
+  .mk-search svg { width:19px; height:19px; }
+  .mk-search .kbd { margin-left:auto; }
+  .day-head { display:flex; flex-wrap:wrap; gap:14px 24px; align-items:flex-end; margin-bottom:1.2rem; }
+  .day-head > div:first-child { flex:1 1 260px; }
+  .day-head .eyebrow { font-size:13px; color:var(--ink-secondary); font-weight:600; }
+  .day-head h1 { margin:2px 0 0; }
+  .day-head .mk-search { flex: 1 1 380px; max-width:520px; }
+  .day-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:1.2rem; align-items:start; }
+  .day-grid .card { margin:0; }
+  .day-side { display:grid; gap:1.2rem; }
+  .quick { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .quick a { display:flex; align-items:center; gap:10px; padding:12px; border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--ink); font-weight:600; font-size:14px; }
+  .quick a svg { width:20px; height:20px; color:var(--brand-plum); }
+  .quick a.main { grid-column:1 / -1; background:linear-gradient(135deg,var(--accent),var(--accent-dark)); color:#fff; border:0; }
+  .quick a.main svg { color:#fff; }
+  .quick a .kbd { margin-left:auto; }
+  .quick a.main .kbd { background:rgba(255,255,255,.18); color:#fff; border-color:rgba(255,255,255,.4); }
+  .card-head { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .card-head h3 { margin:0; }
+  .card-head a { margin-left:auto; font-size:13px; font-weight:600; }
+  .mini-list { list-style:none; margin:0; padding:0; }
+  .mini-list li { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--border); font-size:14px; }
+  .mini-list li:last-child { border-bottom:0; }
+  .mini-list .r { margin-left:auto; font-weight:700; white-space:nowrap; }
+  .note { margin-top:2rem; padding:14px 16px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); font-size:13.5px; color:var(--ink-secondary); background:var(--surface); }
+  @media (max-width: 1000px) { .day-grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><img src="../../public/assets/img/logo.gif" alt="Made in Moda"></div>
+    <nav>
+      <a class="active" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11.2 12 4l8 7.2"/><path d="M6 9.7V20h12V9.7"/></svg> Главная</a>
+      <div class="nav-divider"></div>
+      <a href="#">Новая продажа</a><a href="#">Клиенты</a><a href="#">Товары</a><a href="#">Продажи</a><a href="#">Долги</a>
+      <div class="nav-divider"></div><a href="#">Доходы</a><a href="#">Отчёты</a><a href="#">Возвраты</a>
+      <div class="nav-divider"></div><a href="#">Настройки</a>
+    </nav>
+  </aside>
+  <main class="main">
+    <div class="day-head">
+      <div>
+        <div class="eyebrow">Среда, 18 ноября · Доброе утро, Nishonova</div>
+        <h1>Сегодня в магазине</h1>
+      </div>
+      <div class="mk-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M20 20l-4.8-4.8"/></svg> Найти клиента, товар или чек… <span class="kbd">Ctrl K</span></div>
+    </div>
+
+    <div class="metric-grid metric-grid-compact">
+      <div class="metric-card"><div class="label">Продажи сегодня</div><div class="value">2 480 000 сум</div><div class="metric-sub">6 чеков · вчера 1 950 000</div></div>
+      <div class="metric-card"><div class="label">Принято платежей</div><div class="value accent">1 120 000 сум</div><div class="metric-sub">5 платежей по рассрочке</div></div>
+      <div class="metric-card"><div class="label">В кассе за день</div><div class="value">3 010 000 сум</div><div class="metric-sub">нал 2 240 000 · карта 900 000 · выдано −130 000</div></div>
+      <div class="metric-card"><div class="label">Должны заплатить сегодня</div><div class="value danger">1 441 497 сум</div><div class="metric-sub danger">7 клиентов, из них 4 просрочили</div></div>
+    </div>
+
+    <div class="day-grid">
+      <section class="card card-flush">
+        <div class="card-head" style="padding:16px 18px 0;"><h3>Кто платит сегодня и кто просрочил</h3><a href="#">Все долги →</a></div>
+        <div class="table-scroll">
+        <table class="data dense">
+          <thead><tr><th>Клиент</th><th class="num">К оплате</th><th class="num">Просрочка</th><th></th></tr></thead>
+          <tbody>
+            <tr class="row-danger"><td><strong style="color:var(--brand-plum)">Zarina Yusupova</strong><span class="sub">+998 97 712 34 56</span></td><td class="num">356 999 сум<span class="sub">3 платежа</span></td><td class="num"><span class="badge danger">85 дн.</span></td><td class="row-actions"><a class="btn btn-accent btn-sm">Принять</a></td></tr>
+            <tr class="row-danger"><td><strong style="color:var(--brand-plum)">Nodira Abdullayeva</strong><span class="sub">+998 90 998 87 76</span></td><td class="num">378 000 сум<span class="sub">2 платежа</span></td><td class="num"><span class="badge danger">56 дн.</span></td><td class="row-actions"><a class="btn btn-accent btn-sm">Принять</a></td></tr>
+            <tr class="row-danger"><td><strong style="color:var(--brand-plum)">Madina Ergasheva</strong><span class="sub">+998 93 321 45 67</span></td><td class="num">509 666 сум<span class="sub">2 платежа</span></td><td class="num"><span class="badge danger">51 дн.</span></td><td class="row-actions"><a class="btn btn-accent btn-sm">Принять</a></td></tr>
+            <tr class="row-warning"><td><strong style="color:var(--brand-plum)">Dilnoza Karimova</strong><span class="sub">+998 90 123 45 67</span></td><td class="num">121 666 сум<span class="sub">сегодня</span></td><td class="num"><span class="muted">—</span></td><td class="row-actions"><a class="btn btn-accent btn-sm">Принять</a></td></tr>
+            <tr class="row-warning"><td><strong style="color:var(--brand-plum)">Javlon Mirzaev</strong><span class="sub">+998 93 556 67 78</span></td><td class="num">75 166 сум<span class="sub">сегодня</span></td><td class="num"><span class="muted">—</span></td><td class="row-actions"><a class="btn btn-accent btn-sm">Принять</a></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <div class="day-side">
+        <section class="card">
+          <h3>Быстрые действия</h3>
+          <div class="quick">
+            <a class="main" href="#">Новая продажа</a>
+            <a href="#">Новый клиент</a>
+            <a href="#">Приход товара</a>
+            <a href="#">Долги</a>
+            <a href="#">Касса за день</a>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>Последние продажи</h3><a href="#">Все →</a></div>
+          <ul class="mini-list">
+            <li>MM-00081 · Malika R.<span class="muted">14:20</span><span class="r">440 000</span></li>
+            <li>MM-00080 · без клиента<span class="muted">13:05</span><span class="r">180 000</span></li>
+            <li>MM-00079 · Zarina Y. <span class="badge plum">рассрочка</span><span class="r">1 250 000</span></li>
+          </ul>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>Заканчивается на складе</h3><a href="#">Товары →</a></div>
+          <ul class="mini-list">
+            <li>Платье летнее, M<span class="r"><span class="badge danger">1 шт.</span></span></li>
+            <li>Джинсы классика, 30<span class="r"><span class="badge warning">2 шт.</span></span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <div class="note"><strong>Как это работает.</strong> Цифры — за сегодня по журналу денег (cash_movements). Кассиру показываются продажи, платежи и список «кто платит», без сравнения со вчера.
+      Ctrl+K открывает поиск поверх любой страницы: ↓/↑ — выбор, Enter — открыть клиента/товар/чек. Плиток-дублей меню больше нет.</div>
+  </main>
+</div>
+</body>
+</html>

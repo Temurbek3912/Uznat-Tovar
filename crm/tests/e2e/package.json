@@ -1,0 +1,12 @@
+{
+  "name": "shopbase-e2e",
+  "private": true,
+  "description": "Браузерный прогон основных сценариев ShopBase (этап 6): node tests/e2e/browser_test.mjs",
+  "type": "module",
+  "scripts": {
+    "test": "node browser_test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

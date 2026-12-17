@@ -81,6 +81,27 @@ function boot(opts) {
     assert.ok(!SRC.includes("innerHTML") && !SRC.includes("insertAdjacentHTML"));
   });
 
+  await test("связка с CRM: пункт «CRM» (новая вкладка) — только если сервер дал адрес http(s); адрес запоминается и стирается при выходе", async () => {
+    assert.strictEqual(Shell.crmUrl(" http://localhost:8080/ "), "http://localhost:8080");
+    for (const bad of [null, "", "javascript:alert(1)", "localhost:8080", "http://a b", 'http://x"y']) assert.strictEqual(Shell.crmUrl(bad), null, String(bad));
+    const none = boot(); await none.ready();
+    assert.strictEqual(none.doc.getElementById("shellCrm"), null);
+    const s = boot({ me: json(200, { username: "admin", role: "admin", permissions: ALL, crm_url: "http://localhost:8080" }) });
+    await s.ready();
+    const link = s.doc.getElementById("shellCrm");
+    assert.ok(link, "есть пункт «CRM»");
+    assert.strictEqual(link.getAttribute("href"), "http://localhost:8080/");
+    assert.strictEqual(link.getAttribute("target"), "_blank"); assert.strictEqual(link.getAttribute("rel"), "noopener");
+    assert.ok(s.labels().includes("CRM"));
+    assert.strictEqual(s.session.getItem("shelf_audit_crm"), "http://localhost:8080");
+    for (const d of Object.values(DICTS)) assert.ok(d["nav.crm"] !== undefined);
+    s.doc.getElementById("shellLogout").click(); await flush();
+    assert.strictEqual(s.session.getItem("shelf_audit_crm"), null);
+    const evil = boot({ me: json(200, { username: "admin", role: "admin", permissions: ALL, crm_url: "javascript:alert(1)" }) });
+    await evil.ready();
+    assert.strictEqual(evil.doc.getElementById("shellCrm"), null);
+  });
+
   await test("без входа меню пустое и сервер не спрашивается; «Выйти» — выход и страница входа", async () => {
     const a = boot({ token: null }); await a.ready();
     assert.strictEqual(a.nav.children.length, 0); assert.deepStrictEqual(a.calls, []);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#facc15">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title data-i18n="shop.title">Узнать товар</title>
@@ -13,46 +13,67 @@
 <script src="theme.js"></script>
 <script src="theme-apply.js"></script>
 </head>
-<body data-page="shop">
-<main class="shop">
-  <header class="shop__head">
-    <div class="shop__brand">
-      <h1 class="shop__title" data-i18n="shop.title">Узнать товар</h1>
-      <p class="shop__store" id="storeName" hidden></p>
+<body data-page="shop" data-skin="shop">
+<div class="app">
+  <!-- Шапка покупателя (макет магазина 2026-12-17): название, магазин, тема, языки -->
+  <header class="appbar">
+    <div class="appbar__row">
+      <div class="appbar__brand">
+        <img class="appbar__logo" src="icons/apple-touch-icon.png" alt="" width="40" height="40">
+        <div class="appbar__text">
+          <p class="appbar__title" data-i18n="shop.title">Узнать товар</p>
+          <p class="appbar__sub" id="storeName" hidden></p>
+          <p class="appbar__sub appbar__tagline" data-i18n="shop.subtitle">Мгновенная проверка цены и характеристик</p>
+        </div>
+      </div>
+      <button type="button" class="icon-btn appbar__theme" id="themeBtn"></button>
     </div>
-    <div id="langHost"></div>
+    <div class="appbar__langs" id="langHost"></div>
   </header>
 
-  <section class="shop__intro">
-    <p class="shop__lead" data-i18n="shop.lead">Сфотографируйте товар или его штрихкод — мы покажем название и цену.</p>
-  </section>
+  <main class="shop" id="main">
+    <h1 class="visually-hidden" data-i18n="shopnav.scanner">Сканер</h1>
+    <section class="card scan">
+      <label class="btn btn--primary scan__shot" for="cameraInput">
+        <span data-icon="camera"></span><span data-i18n="shop.take_photo">Сфотографировать товар</span>
+      </label>
+      <input id="cameraInput" class="visually-hidden" type="file" accept="image/*" capture="environment">
+      <label class="btn btn--secondary scan__alt" for="fileInput"><span data-icon="viewfinder"></span><span data-i18n="shop.choose_photo">Выбрать фото</span></label>
+      <input id="fileInput" class="visually-hidden" type="file" accept="image/*">
+      <!-- Поиск по названию: без скриптов — обычная форма на страницу каталога (shop-list.html?q=…) -->
+      <form class="scan__search" action="shop-list.html" method="get" role="search">
+        <label class="visually-hidden" for="quickQ" data-i18n="shoplist.search_label">Поиск товара</label>
+        <input class="input" id="quickQ" name="q" type="search" maxlength="100" autocomplete="off" enterkeyhint="search"
+               data-i18n-attr="placeholder:shoplist.search_ph" placeholder="Название, бренд или штрихкод">
+        <button class="btn btn--secondary scan__find" type="submit" data-i18n="shop.find">Найти</button>
+      </form>
+      <ul class="scan__tips" role="list">
+        <li class="scan__tip"><span class="scan__tip-ico" data-icon="camera"></span><span data-i18n="shop.tip_close">Снимайте близко, чтобы товар занимал почти весь кадр.</span></li>
+        <li class="scan__tip"><span class="scan__tip-ico" data-icon="viewfinder"></span><span data-i18n="shop.tip_barcode">Штрихкод крупно и без бликов — самый точный способ.</span></li>
+      </ul>
+    </section>
 
-  <section class="shop__actions">
-    <label class="btn btn--primary shop__shot" for="cameraInput">
-      <span data-icon="camera"></span><span data-i18n="shop.take_photo">Сфотографировать товар</span>
-    </label>
-    <input id="cameraInput" class="visually-hidden" type="file" accept="image/*" capture="environment">
-    <label class="btn btn--secondary" for="fileInput"><span data-icon="viewfinder"></span><span data-i18n="shop.choose_photo">Выбрать фото</span></label>
-    <input id="fileInput" class="visually-hidden" type="file" accept="image/*">
-  </section>
+    <div class="shop__preview" id="previewBox" hidden><img id="preview" alt="" data-i18n-attr="alt:shop.preview_alt"></div>
 
-  <div class="shop__preview" id="previewBox" hidden><img id="preview" alt="" data-i18n-attr="alt:shop.preview_alt"></div>
+    <section class="shop__result" id="ticketHost" aria-live="polite"></section>
+    <section class="recs" id="recsHost" hidden></section>
 
-  <section class="shop__result" id="ticketHost" aria-live="polite"></section>
-  <section class="recs" id="recsHost" hidden></section>
+    <footer class="shop__privacy">
+      <span class="shop__privacy-ico" data-icon="lock"></span>
+      <div class="shop__privacy-text">
+        <p data-i18n="shop.privacy">Фото не сохраняется: оно используется только чтобы узнать товар и сразу удаляется. Регистрация не нужна.</p>
+        <p data-i18n="shop.privacy_stats">Магазин видит только общий счёт — что ищут и смотрят, без сведений о вас: так он добавляет нужные товары.</p>
+      </div>
+    </footer>
+  </main>
 
-  <a class="btn btn--secondary shop__catalog-link" href="shop-list.html"><span data-icon="list"></span><span data-i18n="shoplist.open">Все товары магазина</span></a>
-
-  <ul class="shop__tips">
-    <li data-i18n="shop.tip_close">Снимайте близко, чтобы товар занимал почти весь кадр.</li>
-    <li data-i18n="shop.tip_barcode">Штрихкод крупно и без бликов — самый точный способ.</li>
-  </ul>
-
-  <footer class="shop__privacy">
-    <p data-i18n="shop.privacy">Фото не сохраняется: оно используется только чтобы узнать товар и сразу удаляется. Регистрация не нужна.</p>
-    <p data-i18n="shop.privacy_stats">Магазин видит только общий счёт — что ищут и смотрят, без сведений о вас: так он добавляет нужные товары.</p>
-  </footer>
-</main>
+  <!-- Нижнее меню: Сканер / Каталог / Список (счётчик — сколько штук в списке покупок) -->
+  <nav class="tabbar" aria-label="Разделы" data-i18n-attr="aria-label:shopnav.label">
+    <a class="tabbar__item" href="shop.html" aria-current="page"><span class="tabbar__ico" data-icon="camera"></span><span data-i18n="shopnav.scanner">Сканер</span></a>
+    <a class="tabbar__item" href="shop-list.html"><span class="tabbar__ico" data-icon="list"></span><span data-i18n="shopnav.catalog">Каталог</span></a>
+    <a class="tabbar__item" href="shop-cart.html"><span class="tabbar__ico" data-icon="bag"><span class="tabbar__badge" id="navCartCount" hidden>0</span></span><span data-i18n="shopnav.list">Список</span></a>
+  </nav>
+</div>
 <script src="i18n.js"></script>
 <script src="i18n.ru.js"></script>
 <script src="i18n.uz.js"></script>
@@ -60,6 +81,7 @@
 <script src="i18n.en.js"></script>
 <script src="icons.js"></script>
 <script src="ticket.js"></script>
+<script src="shopcart.js"></script>
 <script src="shop.js"></script>
 <script src="boot.js" data-start="Shop"></script>
 </body>

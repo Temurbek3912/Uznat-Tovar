@@ -28,6 +28,11 @@ PUBLIC_ROUTES = {("post", "/auth/login"), ("post", "/auth/login/2fa"), ("post", 
                  # каждый проверяет это первой строкой (test_pin_routes_check_this_computer_first, tests/test_local_pin.py)
                  ("get", "/auth/local"), ("post", "/auth/pin"), ("post", "/auth/setup/check"), ("post", "/auth/setup")}
 LOCAL_ONLY_ROUTES = ("def login_pin(", "def setup_check(", "def setup_pin(", "def set_password_by_pin(")
+# Связка с CRM (app/api/routes_integration.py): программа-CRM, а не человек — вход по общему секрету CRM_INTEGRATION_TOKEN
+# (require_crm_token: нет секрета в .env — 503, неверный — 401). Только эти три маршрута и только с этой проверкой; права
+# управления пользователями и настройками через секрет не даются (test_crm_token_opens_only_the_integration_routes).
+SERVICE_ROUTES = {("get", "/integration/crm/status"), ("post", "/integration/crm/products"), ("post", "/integration/crm/identify")}
+SERVICE_DEP = "require_crm_token"
 AUTH_DEPS = {"get_current_user", "require_permission", "require_recent_auth", "get_enrolling_user", "get_password_changing_user"}
 ENROLL_ROUTES = {("get", "/auth/2fa"), ("post", "/auth/2fa/setup"), ("post", "/auth/2fa/confirm")}
 
@@ -66,6 +71,8 @@ def test_every_route_requires_a_session_except_sign_in_and_sign_out():
         for method, route, func, deps in _routes(path):
             full = (_prefix(path) + route).replace("/api/v1", "")
             if (method, full) in PUBLIC_ROUTES:
+                continue
+            if (method, full) in SERVICE_ROUTES and SERVICE_DEP in deps:
                 continue
             if not deps & AUTH_DEPS:
                 unprotected.append(f"{path.name}:{func} {method.upper()} {full}")
@@ -283,3 +290,16 @@ def test_password_change_pass_is_accepted_only_by_the_initial_password_route():
             if "get_password_changing_user" in deps:
                 users.add((method, (_prefix(path) + route).replace("/api/v1", "")))
     assert users == {("post", "/auth/password/initial")}
+
+
+def test_crm_token_opens_only_the_integration_routes():
+    """Секрет связки с CRM — ровно три маршрута /integration/crm/…, каждый требует его; другие маршруты его не принимают."""
+    with_token = set()
+    for path in ROUTE_FILES:
+        for method, route, func, deps in _routes(path):
+            full = (_prefix(path) + route).replace("/api/v1", "")
+            if SERVICE_DEP in deps:
+                with_token.add((method, full))
+            if full.startswith("/integration/"):
+                assert SERVICE_DEP in deps, f"{path.name}:{func} {method.upper()} {full} — маршрут связки без проверки секрета"
+    assert with_token == SERVICE_ROUTES

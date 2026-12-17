@@ -158,15 +158,21 @@
     var b = el("button", "shoplist__item");
     b.setAttribute("type", "button");
     var pic = el("span", "shoplist__pic");
+    // Нет фото — крупная первая буква названия на фирменном фоне, а не пустой серый квадрат
+    var initial = function () {
+      var n = el("span", "shoplist__initial", String(item.name || "").trim().charAt(0) || "·");
+      n.setAttribute("aria-hidden", "true");
+      return n;
+    };
     if (item.has_photo && item.ref) {
       var img = doc.createElement("img");
       img.setAttribute("src", photoUrl(item.ref));
       img.setAttribute("alt", "");
       img.setAttribute("loading", "lazy");
       img.setAttribute("decoding", "async");
-      img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); });
+      img.addEventListener("error", function () { if (img.parentNode) img.parentNode.removeChild(img); pic.appendChild(initial()); });
       pic.appendChild(img);
-    }
+    } else pic.appendChild(initial());
     b.appendChild(pic);
     var text = el("span", "shoplist__text");
     if (item.brand) text.appendChild(el("span", "shoplist__brand", item.brand));
@@ -233,6 +239,8 @@
       return I18N.t(mapped && I18N.has(mapped) ? mapped : key, params);
     };
     var state = { view: { state: "idle" }, busy: false, previewUrl: null, lastFile: null, recsFor: null, related: null };
+    // Список покупок, счётчик в нижнем меню, кнопка темы (shopcart.js; страницы без него работают как раньше)
+    var cart = win.ShopCart && win.ShopCart.mountShell ? win.ShopCart.mountShell(win) : null;
 
     // Рекомендации под карточкой узнанного товара: «с этим смотрят» и «похожие» (GET /api/v1/public/related).
     function drawRecs() {
@@ -266,13 +274,15 @@
     }
 
     function draw() {
-      Ticket.render(doc, $("ticketHost"), localize(state.view, t), {
+      var card = Ticket.render(doc, $("ticketHost"), localize(state.view, t), {
         t: t, icons: Icons, maxSpecs: MAX_SPECS,
         onPick: function (c) { if (c && c.ref) track(win, "card", { ref: c.ref }); showProduct(c); },
         onRetry: function () { $("cameraInput").click(); },
         onPhoto: function () { $("cameraInput").click(); },
         onWrong: function () { state.view = { state: "unknown" }; draw(); },
       });
+      var found = state.view && state.view.state === "matched" ? state.view.product : null;
+      if (cart && card && found && found.ref) card.appendChild(win.ShopCart.addButton(doc, found, cart, t, Icons));   // «В список покупок»
       drawRecs();
     }
 

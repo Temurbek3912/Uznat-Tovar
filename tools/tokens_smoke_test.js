@@ -51,7 +51,9 @@ const PAIRS = [
   ["--ink-muted", "--bg", 4.5, "второстепенный текст на фоне"], ["--ink-muted", "--surface", 4.5, "второстепенный текст на ценнике"],
   ["--ink-muted", "--surface-2", 4.5, "второстепенный текст на вторичной заливке"],
   ["--link", "--surface", 4.5, "ссылка на ценнике"], ["--link", "--bg", 4.5, "ссылка на фоне"],
-  ["--on-action", "--action", 4.5, "текст основной кнопки"],
+  ["--on-action", "--action", 4.5, "текст основной кнопки"], ["--on-action", "--action-hover", 4.5, "текст основной кнопки под указателем"],
+  ["--action-ink", "--action-soft", 4.5, "выбранный пункт меню / вкладка"], ["--ink", "--action-soft", 4.5, "текст на мягкой заливке акцента"],
+  ["--action-ink", "--surface", 4.5, "акцентный текст на ценнике"],
   ["--danger", "--surface", 4.5, "ошибка на ценнике"], ["--danger", "--danger-soft", 4.5, "ошибка на своём фоне"], ["--ink", "--danger-soft", 4.5, "текст на фоне ошибки"],
   ["--ok", "--surface", 4.5, "«хорошо» на ценнике"], ["--ok", "--ok-soft", 4.5, "«хорошо» на своём фоне"], ["--ink", "--ok-soft", 4.5, "текст на фоне «хорошо»"],
   ["--ink", "--notice-soft", 4.5, "текст на фоне подсказки"],
@@ -62,6 +64,7 @@ const PAIRS = [
 ];
 
 const COLOR_TOKENS = ["--bg", "--surface", "--surface-2", "--ink", "--ink-muted", "--line", "--line-strong", "--action", "--on-action", "--action-edge",
+  "--action-hover", "--action-soft", "--action-ink",
   "--link", "--focus", "--danger", "--danger-soft", "--ok", "--ok-soft", "--notice-soft", "--stage", "--on-stage", "--mark"];
 
 (async () => {

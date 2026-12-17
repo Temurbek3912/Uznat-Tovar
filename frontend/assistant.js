@@ -342,6 +342,42 @@
     return out;
   }
 
+  var DRAWER_SECTIONS = ["hints", "scans", "shoppers"];
+  /** Выдвижная панель «Подсказки» (assistant.html; просьба магазина 2026-12-16): подсказки и сводки помощника — в панели сбоку
+      (на телефоне — снизу), открывается кнопкой со счётчиком подсказок. Кнопки нет, пока нечего показать. Esc, крестик и
+      затемнение закрывают; фокус уходит в панель и возвращается на кнопку. label(n) — подсказка у кнопки. */
+  function drawer(doc, deps) {
+    deps = deps || {};
+    var $ = function (id) { return doc.getElementById(id); };
+    var panel = $("insights"), btn = $("insightsBtn"), shade = $("insightsBackdrop"), closeBtn = $("insightsClose"), badge = $("insightsCount");
+    if (!panel || !btn) return null;
+    var open = false, count = 0;
+    function hide(node, h) { if (!node) return; if (h) node.setAttribute("hidden", ""); else node.removeAttribute("hidden"); }
+    function set(o, refocus) {
+      open = o;
+      hide(panel, !o); hide(shade, !o);
+      btn.setAttribute("aria-expanded", o ? "true" : "false");
+      if (doc.body) { if (o) doc.body.setAttribute("data-drawer", "open"); else doc.body.removeAttribute("data-drawer"); }
+      if (o) { var title = $("insightsTitle"); if (title && title.focus) title.focus(); }
+      else if (refocus && btn.focus) btn.focus();
+    }
+    function sync(n) {
+      if (typeof n === "number" && isFinite(n)) count = Math.max(0, Math.floor(n));
+      var any = DRAWER_SECTIONS.some(function (id) { var s = $(id); return !!s && !s.hasAttribute("hidden"); });
+      hide(btn, !any);
+      if (!any && open) set(false, false);
+      if (badge) { badge.textContent = count > 99 ? "99+" : String(count); hide(badge, !count); }
+      if (deps.label) btn.setAttribute("title", deps.label(count));
+    }
+    btn.addEventListener("click", function () { set(!open, true); });
+    if (closeBtn) closeBtn.addEventListener("click", function () { set(false, true); });
+    if (shade) shade.addEventListener("click", function () { set(false, true); });
+    if (doc.addEventListener) doc.addEventListener("keydown", function (e) { if (open && e.key === "Escape") set(false, true); });
+    set(false, false);
+    sync(0);
+    return { sync: sync, open: function () { set(true, false); }, close: function () { set(false, true); }, isOpen: function () { return open; } };
+  }
+
   function start(win) {
     var doc = win.document, I18N = win.I18N, Auth = win.Auth, Icons = win.Icons, Theme = win.Theme;
     var $ = function (id) { return doc.getElementById(id); };
@@ -354,7 +390,11 @@
     var shopRep = null, shopFailed = false;
 
     function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-    function setHidden(el, hidden) { if (hidden) el.setAttribute("hidden", ""); else el.removeAttribute("hidden"); }
+    var insights = null;                                          // выдвижная панель «Подсказки» (drawer), создаётся ниже
+    function setHidden(el, hidden) {
+      if (hidden) el.setAttribute("hidden", ""); else el.removeAttribute("hidden");
+      if (insights && DRAWER_SECTIONS.indexOf(el.getAttribute("id")) !== -1) insights.sync();   // кнопка видна, пока есть что показать
+    }
     function load() { try { log = cleanLog(JSON.parse(win.sessionStorage.getItem(STORE_KEY) || "null")); } catch (e) { log = []; } }
     function save() { try { win.sessionStorage.setItem(STORE_KEY, JSON.stringify(log)); } catch (e) { /* без запоминания */ } }
     function msgText(m) { return m ? (m.key ? t(m.key, m.params || {}) : m.text || "") : ""; }
@@ -458,9 +498,10 @@
     function renderHints() {
       var host = $("hintBody");
       clear(host);
-      if (!hintRep) return;
+      if (!hintRep) { if (insights) insights.sync(0); return; }
       var res = hintList(hintRep, t, canAsk);
       setHidden($("hints"), !res.rows.length && !res.none);
+      if (insights) insights.sync(res.rows.length);                 // счётчик на кнопке — сколько подсказок ждут внимания
       if (res.none) { host.appendChild(el("p", "", res.none)); return; }
       var list = el("ul", "hints__list");
       res.rows.forEach(function (row) {
@@ -786,6 +827,9 @@
       }, function () { note("error.network"); });
     }
 
+    insights = drawer(doc, { label: function (n) { return n ? t("assistant.insights_count", { n: n }) : t("assistant.insights_title"); } });
+    if (Icons && $("insightsIco")) $("insightsIco").appendChild(Icons.make(doc, "help", { size: 20 }));
+    if (Icons && $("insightsClose")) $("insightsClose").appendChild(Icons.make(doc, "x", { size: 20 }));
     I18N.mountSwitcher($("langHost"));
     I18N.apply();
     relabel();
@@ -812,7 +856,7 @@
     return { ready: init(), send: send, poll: poll, stop: function () { if (pollTimer) win.clearInterval(pollTimer); } };
   }
 
-  return { start: start, scanSummary: scanSummary, shopperSummary: shopperSummary, hintList: hintList, cleanLog: cleanLog, toSend: toSend, memory: memory, describe: describe,
+  return { start: start, drawer: drawer, scanSummary: scanSummary, shopperSummary: shopperSummary, hintList: hintList, cleanLog: cleanLog, toSend: toSend, memory: memory, describe: describe,
            describeBulk: describeBulk, fmtValue: fmtValue, newItems: newItems, addAction: addAction, cleanCard: cleanCard,
            sayText: sayText,
            QUESTION_RESERVE: QUESTION_RESERVE, STORE_KEY: STORE_KEY };

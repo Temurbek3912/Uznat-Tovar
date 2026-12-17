@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     backup_cloud_dir: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
+    # Связка с CRM (папка crm/, app/api/routes_integration.py): общий секрет двух программ, не короче 16 символов. Тот же
+    # секрет задаётся CRM (UZNAT_TOKEN). Пусто — связка выключена: её маршруты отвечают 503. ENV CRM_INTEGRATION_TOKEN.
+    crm_integration_token: str = ""
+    # Адрес CRM для БРАУЗЕРА — пункт «CRM» в меню (http(s)://…; пусто — пункта нет). ENV CRM_URL.
+    crm_url: str = ""
 
     # Локальное хранилище снимков полок (см. app/api/routes_upload.py).
     # Относительный путь резолвится через resolve_project_path() относительно

@@ -239,6 +239,8 @@
       return I18N.t(mapped && I18N.has(mapped) ? mapped : key, params);
     };
     var state = { view: { state: "idle" }, busy: false, previewUrl: null, lastFile: null, recsFor: null, related: null };
+    // Список покупок, счётчик в нижнем меню, кнопка темы (shopcart.js; страницы без него работают как раньше)
+    var cart = win.ShopCart && win.ShopCart.mountShell ? win.ShopCart.mountShell(win) : null;
 
     // Рекомендации под карточкой узнанного товара: «с этим смотрят» и «похожие» (GET /api/v1/public/related).
     function drawRecs() {
@@ -272,13 +274,15 @@
     }
 
     function draw() {
-      Ticket.render(doc, $("ticketHost"), localize(state.view, t), {
+      var card = Ticket.render(doc, $("ticketHost"), localize(state.view, t), {
         t: t, icons: Icons, maxSpecs: MAX_SPECS,
         onPick: function (c) { if (c && c.ref) track(win, "card", { ref: c.ref }); showProduct(c); },
         onRetry: function () { $("cameraInput").click(); },
         onPhoto: function () { $("cameraInput").click(); },
         onWrong: function () { state.view = { state: "unknown" }; draw(); },
       });
+      var found = state.view && state.view.state === "matched" ? state.view.product : null;
+      if (cart && card && found && found.ref) card.appendChild(win.ShopCart.addButton(doc, found, cart, t, Icons));   // «В список покупок»
       drawRecs();
     }
 

@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     crm_integration_token: str = ""
     # Адрес CRM для БРАУЗЕРА — пункт «CRM» в меню (http(s)://…; пусто — пункта нет). ENV CRM_URL.
     crm_url: str = ""
+    # Внутренний адрес CRM для серверных запросов (в Docker — http://crm:8080; если пусто, берётся CRM_URL). ENV CRM_INTERNAL_URL.
+    crm_internal_url: str = ""
 
     # Локальное хранилище снимков полок (см. app/api/routes_upload.py).
     # Относительный путь резолвится через resolve_project_path() относительно

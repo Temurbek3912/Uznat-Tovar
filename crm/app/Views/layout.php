@@ -56,6 +56,9 @@ $askDevices = \App\Controllers\DeviceController::watching();
 $amountsShown = \App\Core\Privacy::shown();
 $privacyNeedsPin = !$amountsShown && \App\Core\Privacy::needsPin();
 
+$uznatPublic = \App\Services\Uznat::publicUrl();
+$uznatHref = $uznatPublic !== '' ? preg_replace('#/ui$#i', '', $uznatPublic) . '/ui/products.html' : '';
+
 $initials = View::initials($userName !== '' ? $userName : '?');
 $navLink = function (array $s, string $extra = '') use ($active): string {
     $on = $s['key'] === $active;
@@ -71,7 +74,7 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <?php require __DIR__ . '/partials/head_brand.php'; ?>
-    <meta name="theme-color" content="<?= $theme === 'dark' ? '#161F26' : '#FFFFFF' ?>">
+    <meta name="theme-color" content="<?= $theme === 'dark' ? '#09090B' : '#FFFFFF' ?>">
     <title><?= htmlspecialchars($documentTitle, ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
@@ -87,8 +90,8 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
             <?php foreach ($sections as $key => $s): ?>
                 <?php if ($key !== 'settings'): ?><?= $navLink($s) ?><?php endif; ?>
             <?php endforeach; ?>
-            <?php if (($uznatUrl = \App\Services\Uznat::publicUrl()) !== ''): ?>
-                <a href="<?= View::e($uznatUrl) ?>/products.html" class="snav snav--uznat c-goods" target="_blank" rel="noopener"><span class="snav__ico"><?= Icon::svg('camera') ?></span><span class="snav__t"><?= t('nav.uznat') ?></span></a>
+            <?php if ($uznatHref !== ''): ?>
+                <a href="<?= View::e($uznatHref) ?>" class="snav snav--uznat c-goods" target="_blank" rel="noopener"><span class="snav__ico"><?= Icon::svg('camera') ?></span><span class="snav__t"><?= t('nav.uznat') ?></span></a>
             <?php endif; ?>
             <span class="snav-grow" aria-hidden="true"></span>
             <?php if (isset($sections['settings'])): ?><?= $navLink($sections['settings']) ?><?php endif; ?>
@@ -101,6 +104,11 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
             <button type="button" class="shell-search" data-open-search aria-keyshortcuts="Control+K" title="<?= t('search.title') ?> (Ctrl+K)">
                 <?= Icon::svg('search') ?><span class="shell-search__t"><?= t('search.placeholder') ?></span><kbd>Ctrl K</kbd>
             </button>
+            <?php if ($uznatHref !== ''): ?>
+            <a href="<?= View::e($uznatHref) ?>" class="ui-btn shell-uznat" target="_blank" rel="noopener" title="<?= t('nav.uznat') ?>">
+                <?= Icon::svg('camera') ?><span class="shell-uznat__t"><?= t('nav.uznat') ?></span>
+            </a>
+            <?php endif; ?>
             <a href="/cash" class="ui-chip shell-shift <?= $shift !== null ? 'ui-chip--ok' : 'ui-chip--warn' ?>" data-shift="<?= $shift !== null ? 'open' : 'closed' ?>"
                aria-label="<?= View::e($shiftText) ?>" title="<?= View::e($shiftText) ?>"><span class="ui-dot"></span><?= Icon::svg('cash', 'shell-shift__ico') ?><span class="shell-shift__t"><?= View::e($shiftText) ?></span></a>
             <?php // «Скрыть» / «Показать» (F8, этап 7.3): состояние в сеансе (App\Core\Privacy), не в браузере. ?>

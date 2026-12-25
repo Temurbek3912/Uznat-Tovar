@@ -322,6 +322,20 @@
       return Promise.resolve().then(function () { return jsonPost("/api/v1/auth/setup", { token: String(token || ""), pin: String(pin || "") }); })
         .then(sessionResult, failed);
     }
+    /** Единая пошаговая регистрация (FormData -> токен сеанса). */
+    function completeOnboarding(formData) {
+      return Promise.resolve().then(function () {
+        return win.fetch(apiBase() + "/api/v1/auth/onboarding", { method: "POST", body: formData });
+      }).then(sessionResult, failed);
+    }
+    /** Бесшовный переход в CRM: одноразовая ссылка /auth/sso?ticket=… (или обычный адрес CRM при сбое). */
+    function crmSso() {
+      return Promise.resolve().then(function () { return jsonPost("/api/v1/auth/crm-sso", {}, true); })
+        .then(function (res) {
+          if (!res.ok) return { ok: false, url: null, sso: false };
+          return res.json().then(function (d) { return { ok: !!(d && d.url), url: d && d.url ? d.url : null, sso: !!(d && d.sso) }; });
+        }, function () { return { ok: false, url: null, sso: false }; });
+    }
     function reauthPin(pin) {
       return Promise.resolve().then(function () { return jsonPost("/api/v1/auth/reauth", { pin: String(pin || "") }, true); })
         .then(function (res) {
@@ -366,7 +380,7 @@
              recoveryLeft: recoveryLeft, setRecoveryLeft: setRecoveryLeft, refresh: refresh, reauth: reauth,
              passwordChange: passwordChange, setPasswordChange: setPasswordChange, setInitialPassword: setInitialPassword,
              checkTransport: checkTransport, localInfo: localInfo, pinLogin: pinLogin, setupCheck: setupCheck, setupPin: setupPin,
-             reauthPin: reauthPin, setPin: setPin, goLogin: goLogin };
+             completeOnboarding: completeOnboarding, crmSso: crmSso, reauthPin: reauthPin, setPin: setPin, goLogin: goLogin };
   }
 
   return { TOKEN_KEY: TOKEN_KEY, ROLE_KEY: ROLE_KEY, PERMS_KEY: PERMS_KEY, apiBaseOf: apiBaseOf, loginUrlOf: loginUrlOf, create: create };

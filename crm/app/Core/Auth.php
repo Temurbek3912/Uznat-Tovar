@@ -242,6 +242,24 @@ class Auth
         return [true, null];
     }
 
+    /**
+     * Бесшовный вход по одноразовому серверному билету из «Узнать товар» (объединённый режим).
+     * Билет проверяется и гасится до вызова этого метода; здесь проверяется только, что пользователь активен.
+     */
+    public static function loginUserById(int $userId, string $how = 'sso'): bool
+    {
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT * FROM users WHERE id = :id AND is_active = 1 LIMIT 1');
+        $stmt->execute(['id' => $userId]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            return false;
+        }
+        $db->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id')->execute(['id' => $user['id']]);
+        self::openSession($user, false, $how);
+        return true;
+    }
+
     /** @return string|null текст ошибки; null — PIN верный (счётчик уже обнулён) */
     private static function checkPin(\PDO $db, ?array $user, string $pin): ?string
     {

@@ -33,6 +33,8 @@ models/projection/*
 # Свой движок и модель «зрение + текст» (scripts/vision_engine.py): скачивает установщик
 models/vision/
 models/hf/
+# Встроенная среда CRM (PHP и MariaDB, scripts/crm_runtime.py): скачивает установщик
+runtime/
 
 # Архивы программы для магазинов (scripts/make_package.py)
 dist/

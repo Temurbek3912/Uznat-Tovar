@@ -202,5 +202,52 @@ const type = (s, id, value) => { s.$(id).value = value; s.$(id).dispatch("input"
     assert.strictEqual(s.$("setupPinLabel").textContent, DICTS.ru["signin.enter_new_pin"]);
   });
 
+  await test("единая регистрация при старте: открывается сразу без #setup=, можно пропустить необязательные шаги и войти", async () => {
+    const s = boot({
+      server: {
+        "/auth/local": () => json(200, { this_computer: true, users: [], setup_needed: true, onboarding_needed: true, crm_enabled: true, store_name: "", default_username: "admin" }),
+        "/auth/onboarding": () => json(200, { access_token: "ob-tok", crm_synced: true }),
+      },
+    });
+    await s.ready();
+    assert.ok(s.shown("onboardView") && !s.shown("pinView") && !s.shown("passView") && s.shown("onboardUnifiedNote"));
+    assert.strictEqual(s.$("obUsername").value, "admin");
+    s.$("obShopName").value = "Мой Магазин";
+    s.$("obNext1").click();
+    assert.ok(s.shown("onboardStep2"));
+    s.$("obFullName").value = "Азиз";
+    s.$("obUsername").value = "aziz";
+    s.$("obPassword").value = "StrongPass123!";
+    s.$("obPassword2").value = "StrongPass123!";
+    s.$("obNext2").click();
+    assert.ok(s.shown("onboardStep3"));
+    s.$("obSkip3").click();
+    assert.ok(s.shown("onboardStep4"));
+    s.$("obSkip4").click();
+    await flush();
+    assert.ok(s.calls.some((c) => c.p === "/auth/onboarding"));
+    assert.strictEqual(s.win.sessionStorage.getItem("shelf_audit_token"), "ob-tok");
+    assert.deepStrictEqual(s.replaced, ["products.html"]);
+
+    // Пропуск всех доп. настроек сразу с шага 2 («Пропустить и войти»)
+    const s2 = boot({
+      server: {
+        "/auth/local": () => json(200, { this_computer: true, users: [], setup_needed: true, onboarding_needed: true, crm_enabled: true }),
+        "/auth/onboarding": () => json(200, { access_token: "ob-tok-2", crm_synced: true }),
+      },
+    });
+    await s2.ready();
+    s2.$("obShopName").value = "Быстрый Магазин";
+    s2.$("obNext1").click();
+    s2.$("obFullName").value = "Али";
+    s2.$("obUsername").value = "ali_owner";
+    s2.$("obPassword").value = "StrongPass123!";
+    s2.$("obPassword2").value = "StrongPass123!";
+    s2.$("obSkipAll2").click();
+    await flush();
+    assert.strictEqual(s2.win.sessionStorage.getItem("shelf_audit_token"), "ob-tok-2");
+    assert.deepStrictEqual(s2.replaced, ["products.html"]);
+  });
+
   console.log(`\n${passed} passed`);
 })().catch((err) => { console.error("FAIL:", err && err.stack || err); process.exit(1); });

@@ -45,7 +45,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app.core import hardware  # noqa: E402 — только стандартная библиотека
-from scripts import make_shortcut, vision_engine  # noqa: E402
+from scripts import crm_runtime, make_shortcut, vision_engine  # noqa: E402
 
 MIN_PYTHON = (3, 12)
 MIN_FREE_GB = 10.0                 # пакеты без видеокарты ≈ 2 ГБ, модели ≈ 0,8 ГБ, база и фото товаров
@@ -260,6 +260,7 @@ class Deps:
     free_gb: Callable[[Path], float] = lambda p: shutil.disk_usage(p).free / 2**30
     free_port: Callable[[], int] = _free_port
     fetch_vision: Callable = vision_engine.fetch
+    fetch_crm: Callable = crm_runtime.fetch
     http: Callable = _http
     kill_tree: Callable = _kill_tree
     sleep: Callable[[float], None] = time.sleep
@@ -433,6 +434,16 @@ def step_env(opts: Options, d: Deps, rep: Report) -> None:
     text = env.read_text(encoding="utf-8") if env.is_file() else (example.read_text(encoding="utf-8")
                                                                   if example.is_file() else "")
     new, made = fill_env(text)
+    if crm_runtime.has_crm(opts.root):
+        import secrets as _secrets
+        crm_defaults = {
+            "CRM_INTEGRATION_TOKEN": lambda: _secrets.token_urlsafe(24),
+            "CRM_URL": lambda: "http://localhost:8080",
+            "UZNAT_PUBLIC_URL": lambda: "http://localhost:8000",
+        }
+        for key, gen in crm_defaults.items():
+            new, k_made = fill_env(new, keys=(key,), gen=gen)
+            made.extend(k_made)
     if made or not env.is_file():
         env.write_text(new, encoding="utf-8")
     d.out("  ключи шифрования созданы" if made else "  настройки на месте, ничего не изменено")
@@ -448,6 +459,12 @@ def step_models(opts: Options, d: Deps, rep: Report, vision: bool = False) -> No
         rep.done.append("модели распознавания (models/hf)")
     else:
         rep.warnings.append("Модели не скачались (нет интернета?). Программа скачает их сама при первом запуске с интернетом.")
+    if crm_runtime.has_crm(opts.root):
+        d.out("  встроенная CRM (PHP и MariaDB в runtime/)...")
+        if d.fetch_crm(opts.root, d.out):
+            rep.done.append("среда CRM (PHP и MariaDB)")
+        else:
+            rep.warnings.append("Среда CRM (PHP/MariaDB) не скачалась целиком. Запустите «Установить.bat» ещё раз.")
     if not vision:
         return
     d.out(f"  модель «зрение + текст» и её движок (около {vision_engine.DOWNLOAD_GB:.1f} ГБ, с NVIDIA ещё "

@@ -100,7 +100,7 @@
         a.appendChild(el("span", "rail__label", t(item.label)));
         nav.appendChild(a);
       });
-      // Связка с CRM (CRM_URL на сервере): переход в CRM в новой вкладке — у программ разные входы.
+      // Связка с CRM (CRM_URL на сервере): бесшовный переход по одноразовому билету SSO в новой вкладке.
       if (me.crm) {
         nav.appendChild(el("div", "rail__sep"));
         var crm = el("a", "rail__item rail__item--wide");
@@ -110,6 +110,24 @@
         crm.setAttribute("id", "shellCrm");
         crm.appendChild(icon("monitor"));
         crm.appendChild(el("span", "rail__label", t("nav.crm")));
+        crm.addEventListener("click", function (evt) {
+          if (typeof auth.crmSso !== "function" || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.button === 1) return;
+          evt.preventDefault();
+          var fallback = me.crm + "/";
+          var popup = typeof win.open === "function" ? win.open("about:blank", "_blank") : null;
+          function go(target) {
+            if (popup && !popup.closed) popup.location.replace(target);
+            else if (typeof win.open === "function") {
+              var opened = win.open(target, "_blank", "noopener");
+              if (!opened) win.location.assign(target);
+            } else win.location.assign(target);
+          }
+          Promise.resolve().then(function () { return auth.crmSso(); }).then(function (r) {
+            go((r && r.ok && r.url) ? r.url : fallback);
+          }, function () {
+            go(fallback);
+          });
+        });
         nav.appendChild(crm);
       }
       var foot = el("div", "rail__foot");

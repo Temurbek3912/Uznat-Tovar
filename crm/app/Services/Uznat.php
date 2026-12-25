@@ -58,6 +58,16 @@ final class Uznat
         return preg_match('#^https?://#i', $s['url']) === 1 && strlen($s['token']) >= self::MIN_TOKEN;
     }
 
+    /** Проверка входящего секрета X-Integration-Token от «Узнать товар» за постоянное время. */
+    public static function tokenMatches(?string $given): bool
+    {
+        if (!self::enabled() || $given === null) {
+            return false;
+        }
+        $expected = self::settings()['token'];
+        return hash_equals($expected, trim($given));
+    }
+
     /**
      * Один запрос к «Узнать товар».
      * @param array<string, string> $fields  поля формы

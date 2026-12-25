@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -84,9 +84,9 @@ from app.core.security import (
     utcnow,
 )
 from app.core.throttle_redis import build_login_throttle
-from app.db.models import User
+from app.db.models import Store, User
 from app.db.session import get_db
-from app.services import crm_link
+from app.services import crm_client, crm_link
 from app.services.audit import AuditActor
 from app.services.auth_service import (
     AuthService,
@@ -939,14 +939,32 @@ def _require_this_computer(request: Request) -> None:
 
 @router.get("/auth/local")
 def local_info(request: Request, db: Session = Depends(get_db)) -> dict:
-    """Что показать на экране входа: с этого ли компьютера открыта страница, кто может войти ПИН-кодом, нужен ли первый вход.
-    С другого устройства — только {"this_computer": false} (имена не выдаются)."""
+    """Что показать на экране входа: с этого ли компьютера открыта страница, кто может войти ПИН-кодом, нужна ли единая
+    регистрация при старте. С другого устройства — только {"this_computer": false} (имена не выдаются)."""
     if not _this_computer(request):
         return {"this_computer": False, "users": [], "setup_needed": False}
     service = AuthService(db)
     users = [{"username": u.username, "role": u.role, "is_owner": service.is_owner(u.id)} for u in service.pin_users()]
-    return {"this_computer": True, "users": users, "setup_needed": not users, "pin_length": local_pin.PIN_LENGTH,
-            "idle_minutes": local_pin.PIN_IDLE_MINUTES}
+    crm_info = crm_client.get_setup_status() if crm_client.crm_enabled() else {"enabled": False, "setup_needed": False}
+    onboarding_needed = service.needs_onboarding(crm_setup_needed=bool(crm_info.get("setup_needed")))
+    out = {
+        "this_computer": True,
+        "users": users,
+        "setup_needed": not users,
+        "onboarding_needed": onboarding_needed,
+        "pin_length": local_pin.PIN_LENGTH,
+        "idle_minutes": local_pin.PIN_IDLE_MINUTES,
+    }
+    if onboarding_needed:
+        target = service.setup_link_target(None)
+        store = db.query(Store).order_by(Store.name).first()
+        out.update({
+            "crm_enabled": bool(crm_info.get("enabled")),
+            "crm_setup_needed": bool(crm_info.get("setup_needed")),
+            "store_name": store.name if store is not None else "",
+            "default_username": target.username if target is not None else "",
+        })
+    return out
 
 
 @router.post("/auth/pin", response_model=TokenResponse)
@@ -1002,10 +1020,24 @@ def set_password_by_pin(body: PasswordByPinRequest, request: Request, user: Curr
 
 @router.post("/auth/setup/check")
 def setup_check(body: SetupCheckRequest, request: Request, db: Session = Depends(get_db)) -> dict:
-    """Действует ли ссылка «Придумайте ПИН» и для кого. Только на этом компьютере."""
+    """Действует ли ссылка «Придумайте ПИН» / единой регистрации и в каком режиме её показать. Только на этом компьютере."""
     _require_this_computer(request)
-    user = AuthService(db).setup_link_user(body.token)
-    return {"valid": user is not None, "username": user.username if user is not None else None}
+    service = AuthService(db)
+    user = service.setup_link_user(body.token)
+    if user is None:
+        return {"valid": False, "username": None, "mode": None, "crm_enabled": False, "crm_setup_needed": False}
+    crm_info = crm_client.get_setup_status() if crm_client.crm_enabled() else {"enabled": False, "setup_needed": False}
+    first_run = service.is_first_run_setup(user) or bool(crm_info.get("setup_needed"))
+    store = db.query(Store).order_by(Store.name).first()
+    store_name = store.name if store is not None else ""
+    return {
+        "valid": True,
+        "username": user.username,
+        "mode": "onboarding" if first_run else "pin_reset",
+        "crm_enabled": bool(crm_info.get("enabled")),
+        "crm_setup_needed": bool(crm_info.get("setup_needed")),
+        "store_name": store_name,
+    }
 
 
 @router.post("/auth/setup", response_model=TokenResponse)
@@ -1025,3 +1057,120 @@ def setup_pin(body: SetupRequest, request: Request, db: Session = Depends(get_db
         raise ApiError(status.HTTP_403_FORBIDDEN, "role_unknown", "Роль пользователя не распознана — обратитесь к администратору")
     logger.info("Пользователь %s задал ПИН по ссылке первого входа", user.username)
     return _issue(service, user, role, request, mfa=True, method=local_pin.METHOD_PIN)
+
+
+@router.post("/auth/onboarding")
+def complete_onboarding(
+    request: Request,
+    token: str = Form("", max_length=200),
+    shop_name: str = Form(..., max_length=100),
+    full_name: str = Form(..., max_length=120),
+    username: str = Form(..., max_length=50),
+    password: str = Form(..., max_length=200),
+    pin: str = Form("", max_length=12),
+    shop_phone: str = Form("", max_length=255),
+    shop_address: str = Form("", max_length=255),
+    currency_label: str = Form("", max_length=12),
+    shop_logo: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Единая пошаговая регистрация владельца и магазина для «Узнать товар» и (в объединённом режиме) CRM.
+    Работает по одноразовой ссылке или напрямую на этом компьютере при первом запуске (пока регистрация не пройдена).
+    Необязательные поля (ПИН, телефон, адрес, валюта, логотип) можно пропустить и доделать позже в Настройках."""
+    _require_this_computer(request)
+    _throttle_check("setup", _client_ip(request))
+
+    clean_shop = shop_name.strip()
+    clean_full = full_name.strip()
+    if not clean_shop:
+        raise ApiError(422, "shop_name_required", "Укажите название магазина")
+    if not clean_full:
+        raise ApiError(422, "full_name_required", "Укажите имя владельца")
+
+    logo_bytes: bytes | None = None
+    logo_name: str | None = None
+    logo_type: str | None = None
+    if shop_logo is not None and (shop_logo.filename or "").strip():
+        logo_bytes = shop_logo.file.read(5 * 1024 * 1024 + 1)
+        if len(logo_bytes) > 5 * 1024 * 1024:
+            raise ApiError(422, "logo_too_large", "Логотип слишком большой (максимум 5 МБ)")
+        logo_name = shop_logo.filename
+        logo_type = shop_logo.content_type or "image/png"
+
+    service = AuthService(db)
+    raw_token = token.strip() or None
+    if raw_token is None:
+        crm_info = crm_client.get_setup_status() if crm_client.crm_enabled() else {"enabled": False, "setup_needed": False}
+        if not service.needs_onboarding(crm_setup_needed=bool(crm_info.get("setup_needed"))):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "onboarding_already_completed",
+                "Первичная регистрация уже завершена. Войдите в систему",
+            )
+    try:
+        user = service.complete_onboarding(
+            raw_token,
+            username=username,
+            password=password,
+            pin=pin.strip() or None,
+        )
+    except (AuthServiceError, PolicyViolation) as exc:
+        if getattr(exc, "kind", "") == "unauthorized":
+            login_throttle.record_failure("setup", _client_ip(request))
+        raise from_app_error(exc) from exc
+
+    # Сохраняем название и адрес магазина в «Узнать товар» (обновляем существующий магазин или создаём первый).
+    store = db.query(Store).order_by(Store.name).first()
+    if store is None:
+        store = Store(name=clean_shop, address=shop_address.strip(), format="supermarket")
+        db.add(store)
+    else:
+        store.name = clean_shop
+        if shop_address.strip():
+            store.address = shop_address.strip()
+    db.commit()
+
+    crm_synced = False
+    crm_code = "disabled"
+    if crm_client.crm_enabled():
+        res = crm_client.provision_setup(
+            shop_name=clean_shop,
+            full_name=clean_full,
+            username=user.username,
+            password=password,
+            shop_phone=shop_phone.strip(),
+            shop_address=shop_address.strip(),
+            currency_label=currency_label.strip(),
+            logo_bytes=logo_bytes,
+            logo_name=logo_name,
+            logo_type=logo_type,
+        )
+        crm_synced = bool(res.get("ok")) or res.get("code") == "already_configured"
+        crm_code = str(res.get("code") or "")
+        if not crm_synced:
+            logger.warning("Единая регистрация: не удалось настроить CRM (%s: %s)", crm_code, res.get("message"))
+
+    role = parse_role(user.role)
+    if role is None:
+        raise ApiError(status.HTTP_403_FORBIDDEN, "role_unknown", "Роль пользователя не распознана — обратитесь к администратору")
+    issued = _issue(service, user, role, request, mfa=True, method=local_pin.METHOD_PIN if pin.strip() else "password")
+    logger.info("Единая регистрация завершена для %s (магазин: %s, crm_synced=%s)", user.username, clean_shop, crm_synced)
+    return {
+        **issued.model_dump(),
+        "crm_synced": crm_synced,
+        "crm_code": crm_code,
+    }
+
+
+@router.post("/auth/crm-sso")
+def crm_sso(user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Выдать одноразовую ссылку для бесшовного перехода из «Узнать товар» в CRM без повторного ввода пароля."""
+    public_url = crm_client.crm_public_url()
+    if not public_url:
+        raise ApiError(503, "crm_integration_off", "CRM не подключена")
+    res = crm_client.request_sso_ticket(username=user.username, is_owner=user.is_owner)
+    if res.get("ok") and res.get("ticket"):
+        return {"url": f"{public_url}/auth/sso?ticket={res['ticket']}", "sso": True}
+    if res.get("code") == "user_not_found" and crm_client.get_setup_status().get("setup_needed"):
+        return {"url": f"{public_url}/setup", "sso": False, "reason": "setup_needed"}
+    return {"url": f"{public_url}/", "sso": False, "reason": res.get("code") or "unavailable"}

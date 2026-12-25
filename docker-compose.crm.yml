@@ -20,9 +20,11 @@ services:
     environment:
       ADMIN_ALLOWED_HOSTS: "admin-api,${ADMIN_ALLOWED_HOSTS:-}"
       CRM_URL: ${CRM_URL:-http://localhost:8080}      # пункт «CRM» в меню «Узнать товар» (адрес для браузера)
+      CRM_INTERNAL_URL: ${CRM_INTERNAL_URL:-http://crm:8000}
   api:
     environment:
       CRM_URL: ${CRM_URL:-http://localhost:8080}
+      CRM_INTERNAL_URL: ${CRM_INTERNAL_URL:-http://crm:8000}
 
   crm-db:
     image: mariadb:10.11

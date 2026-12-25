@@ -33,7 +33,7 @@ $today = t('weekday.' . (int) date('N')) . ', ' . (int) date('j') . ' ' . t('mon
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?php require __DIR__ . '/../partials/head_brand.php'; ?>
-    <meta name="theme-color" content="#6d2c5e">
+    <meta name="theme-color" content="<?= View::e(Brand::themeColor()) ?>">
     <title><?= t('login.title') ?> — <?= View::e(Brand::name()) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
@@ -41,8 +41,42 @@ $today = t('weekday.' . (int) date('N')) . ', ' . (int) date('j') . ' ' . t('mon
 <div class="login-screen">
     <div class="login-shell login-shell--steps">
         <div class="login-brand">
-            <img src="<?= View::e(Brand::logoUrl()) ?>" alt="">
-            <div class="brand-name"><?= View::e(Brand::name()) ?></div>
+            <div class="login-brand__top">
+                <div class="login-brand__hero">
+                    <div class="login-brand__logo-wrap">
+                        <img src="<?= View::e(Brand::logoUrl()) ?>" alt="">
+                    </div>
+                    <div class="login-brand__meta">
+                        <div class="brand-name"><?= View::e(Brand::name()) ?></div>
+                        <span class="login-brand__pill"><span class="login-brand__pill-dot"></span>Узнать товар × CRM</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="brand-bento" aria-hidden="true">
+                <div class="brand-bento__item">
+                    <span class="brand-bento__ico brand-bento__ico--ok"><?= Icon::svg('cash') ?></span>
+                    <div class="brand-bento__t">
+                        <b>Касса и продажи F2</b>
+                        <span>Чеки, возвраты, контроль смены и выручки</span>
+                    </div>
+                </div>
+                <div class="brand-bento__item">
+                    <span class="brand-bento__ico brand-bento__ico--sky"><?= Icon::svg('camera') ?></span>
+                    <div class="brand-bento__t">
+                        <b>Узнать товар по фото</b>
+                        <span>Мгновенный поиск по камере и единый каталог</span>
+                    </div>
+                </div>
+                <div class="brand-bento__item">
+                    <span class="brand-bento__ico brand-bento__ico--amber"><?= Icon::svg('user') ?></span>
+                    <div class="brand-bento__t">
+                        <b>Клиенты и рассрочка</b>
+                        <span>Графики платежей, долги и напоминания</span>
+                    </div>
+                </div>
+            </div>
+
             <div class="login-date"><?= $today ?></div>
         </div>
 

@@ -41,14 +41,14 @@
     var Icons = deps.Icons || win.Icons;
     var auth = Auth.create(win), t = function (k, p) { return I18N.t(k, p); };
     var $ = function (id) { return doc.getElementById(id); };
-    var state = { view: "loading", local: null, user: null, setup: null, setupStep: 1, firstPin: "", msgs: {} };
+    var state = { view: "loading", local: null, user: null, setup: null, setupStep: 1, firstPin: "", onboardStep: 1, msgs: {} };
 
     function show(id, on) { var n = $(id); if (!n) return; if (on) n.removeAttribute("hidden"); else n.setAttribute("hidden", ""); }
     function setView(view) {
       state.view = view;
-      ["loadingView", "setupView", "pinView", "passView"].forEach(function (id) { show(id, id === view + "View"); });
+      ["loadingView", "setupView", "onboardView", "pinView", "passView"].forEach(function (id) { show(id, id === view + "View"); });
       paint();
-      var focus = { setup: "setupPin", pin: "pinInput", pass: "loginUser" }[view];
+      var focus = { setup: "setupPin", onboard: "obShopName", pin: "pinInput", pass: "loginUser" }[view];
       if (focus && $(focus) && $(focus).focus) $(focus).focus();
     }
     // Сообщения хранятся ключами и переводятся заново при смене языка.
@@ -67,6 +67,7 @@
         $("setupPinLabel").textContent = t(state.setupStep === 1 ? "signin.enter_new_pin" : "signin.repeat_pin");
         $("setupBtn").textContent = t(state.setupStep === 1 ? "signin.next" : "signin.done");
       }
+      paintOnboard();
       var local = state.local || {};
       show("toPin", !!(local.this_computer && local.users && local.users.length));
       show("firstRunNote", !!(local.this_computer && local.setup_needed));
@@ -146,6 +147,80 @@
       }).then(function () { busy("setupBtn", false); });
     }
 
+    function paintOnboard() {
+      if (!$("onboardView")) return;
+      var step = state.onboardStep || 1;
+      var total = 4;
+      for (var i = 1; i <= total; i++) show("onboardStep" + i, i === step);
+      var lbl = $("onboardStepLabel");
+      if (lbl) lbl.textContent = t("onboard.step_of", { n: step, total: total });
+      var badge = $("onboardBadge");
+      if (badge) {
+        var opt = step >= 3;
+        badge.textContent = t(opt ? "onboard.badge_opt" : "onboard.badge_req");
+        badge.className = "onboard__badge" + (opt ? " onboard__badge--opt" : "");
+      }
+      var bar = $("onboardBar");
+      if (bar && bar.style) bar.style.width = Math.round((step / total) * 100) + "%";
+      var crm = !!(state.setup && state.setup.crm_enabled);
+      show("onboardUnifiedNote", crm);
+      show("obCurrencyField", crm);
+      show("obPhoneField", crm);
+      show("obLogoField", crm);
+    }
+
+    function setOnboardStep(step) {
+      state.onboardStep = Math.max(1, Math.min(4, step));
+      setMsg("onboardError", null);
+      paintOnboard();
+      var focusId = { 1: "obShopName", 2: "obFullName", 3: "obPin", 4: "obAddress" }[state.onboardStep];
+      if (focusId && $(focusId) && $(focusId).focus) $(focusId).focus();
+    }
+
+    function validateOnboardStep(step) {
+      if (step === 1) {
+        if (!($("obShopName").value || "").trim()) { setMsg("onboardError", { key: "onboard.err_shop" }); return false; }
+      } else if (step === 2) {
+        if (!($("obFullName").value || "").trim()) { setMsg("onboardError", { key: "onboard.err_name" }); return false; }
+        var u = ($("obUsername").value || "").trim();
+        if (!/^[a-zA-Z0-9_.]{3,50}$/.test(u)) { setMsg("onboardError", { key: "onboard.err_user" }); return false; }
+        var p1 = $("obPassword").value || "", p2 = $("obPassword2").value || "";
+        if (p1.length < 8) { setMsg("onboardError", { key: "onboard.err_pass" }); return false; }
+        if (p1 !== p2) { setMsg("onboardError", { key: "onboard.err_pass_match" }); return false; }
+      } else if (step === 3) {
+        var pin = onlyDigits($("obPin").value);
+        if (pin.length > 0 && pin.length !== PIN_LEN) { setMsg("onboardError", { key: "signin.pin_rule_short" }); return false; }
+      }
+      setMsg("onboardError", null);
+      return true;
+    }
+
+    function submitOnboarding(evt, skipOptional) {
+      if (evt && evt.preventDefault) evt.preventDefault();
+      if (!state.setup || !validateOnboardStep(1) || !validateOnboardStep(2)) return Promise.resolve();
+      var fd = new (win.FormData || FormData)();
+      fd.append("token", state.setup.token || "");
+      fd.append("shop_name", ($("obShopName").value || "").trim());
+      fd.append("full_name", ($("obFullName").value || "").trim());
+      fd.append("username", ($("obUsername").value || "").trim());
+      fd.append("password", $("obPassword").value || "");
+      var pin = onlyDigits(($("obPin") || {}).value);
+      if (pin.length === PIN_LEN) fd.append("pin", pin);
+      if (!skipOptional) {
+        if ($("obCurrency") && $("obCurrency").value.trim()) fd.append("currency_label", $("obCurrency").value.trim());
+        if ($("obPhone") && $("obPhone").value.trim()) fd.append("shop_phone", $("obPhone").value.trim());
+        if ($("obAddress") && $("obAddress").value.trim()) fd.append("shop_address", $("obAddress").value.trim());
+        var logoEl = $("obLogo");
+        if (logoEl && logoEl.files && logoEl.files[0]) fd.append("shop_logo", logoEl.files[0]);
+      }
+      busy("obSubmitBtn", true); busy("obSkip4", true); busy("obSkipAll2", true); setMsg("onboardError", null);
+      return auth.completeOnboarding(fd).then(function (r) {
+        if (r && r.ok) return goNext();
+        setMsg("onboardError", keyOf(r || { key: "login.failed" }));
+        return null;
+      }).then(function () { busy("obSubmitBtn", false); busy("obSkip4", false); busy("obSkipAll2", false); });
+    }
+
     // ----- логин и пароль (+ код)
     function submitPassword(evt) {
       if (evt && evt.preventDefault) evt.preventDefault();
@@ -171,13 +246,39 @@
       });
     }
 
+    function openOnboard(info) {
+      state.setup = {
+        token: info.token || "",
+        username: info.username || "",
+        mode: "onboarding",
+        crm_enabled: !!info.crm_enabled,
+        store_name: info.store_name || ""
+      };
+      if ($("obShopName") && !$("obShopName").value && state.setup.store_name) $("obShopName").value = state.setup.store_name;
+      if ($("obUsername") && !$("obUsername").value && state.setup.username) $("obUsername").value = state.setup.username;
+      state.onboardStep = 1;
+      return setView("onboard");
+    }
+
     function boot() {
       var token = setupToken(win.location.hash);
       if (token) {
         // Токен не остаётся в адресной строке и истории.
         try { win.history.replaceState(null, "", win.location.pathname + (win.location.search || "")); } catch (e) { /* не страшно */ }
         return auth.setupCheck(token).then(function (r) {
-          if (r && r.valid) { state.setup = { token: token, username: r.username }; return setView("setup"); }
+          if (r && r.valid) {
+            state.setup = {
+              token: token,
+              username: r.username,
+              mode: r.mode || "pin_reset",
+              crm_enabled: !!r.crm_enabled,
+              store_name: r.store_name || ""
+            };
+            if (state.setup.mode === "onboarding" && $("onboardView") && typeof auth.completeOnboarding === "function") {
+              return openOnboard(state.setup);
+            }
+            return setView("setup");
+          }
           return loadLocal().then(function () { setMsg(state.view === "pin" ? "pinError" : "passError", { key: "server.setup_link_invalid" }); });
         });
       }
@@ -189,6 +290,14 @@
     function loadLocal() {
       return auth.localInfo().then(function (local) {
         state.local = local;
+        if (local.this_computer && local.onboarding_needed && $("onboardView") && typeof auth.completeOnboarding === "function") {
+          return openOnboard({
+            token: "",
+            username: local.default_username || "",
+            crm_enabled: !!local.crm_enabled,
+            store_name: local.store_name || ""
+          });
+        }
         var users = local.users || [];
         if (local.this_computer && users.length) {
           state.user = users.filter(function (u) { return u.is_owner; })[0] || users[0];
@@ -205,8 +314,24 @@
     if ($("themeBtn") && Theme) $("themeBtn").addEventListener("click", function () { Theme.next(); paint(); });
     digitsOnly("pinInput", function () { submitPin(); });
     digitsOnly("setupPin", null);
+    if ($("obPin")) digitsOnly("obPin", null);
     $("pinView").addEventListener("submit", submitPin);
     $("setupView").addEventListener("submit", submitSetup);
+    if ($("onboardView")) {
+      $("onboardView").addEventListener("submit", function (e) { submitOnboarding(e, false); });
+      $("obNext1").addEventListener("click", function () { if (validateOnboardStep(1)) setOnboardStep(2); });
+      $("obBack2").addEventListener("click", function () { setOnboardStep(1); });
+      if ($("obSkipAll2")) $("obSkipAll2").addEventListener("click", function () {
+        if ($("obPin")) $("obPin").value = "";
+        submitOnboarding(null, true);
+      });
+      $("obNext2").addEventListener("click", function () { if (validateOnboardStep(2)) setOnboardStep(3); });
+      $("obBack3").addEventListener("click", function () { setOnboardStep(2); });
+      $("obSkip3").addEventListener("click", function () { if ($("obPin")) $("obPin").value = ""; setOnboardStep(4); });
+      $("obNext3").addEventListener("click", function () { if (validateOnboardStep(3)) setOnboardStep(4); });
+      $("obBack4").addEventListener("click", function () { setOnboardStep(3); });
+      $("obSkip4").addEventListener("click", function () { submitOnboarding(null, true); });
+    }
     $("passView").addEventListener("submit", submitPassword);
     $("toPassword").addEventListener("click", function () { setMsg("pinError", null); setView("pass"); });
     $("toPin").addEventListener("click", function () { setMsg("passError", null); setView("pin"); });

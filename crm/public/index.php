@@ -40,7 +40,11 @@ header("Content-Security-Policy: script-src 'self'; object-src 'none'; frame-anc
 header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
 
 // Этап 7.14: по сети — только разрешённые устройства. До сеанса и маршрутов: чужое устройство не доходит даже до входа.
-DeviceGate::enforce();
+// Сервер-сервер запросы из «Узнать товар» (/api/uznat/*) с верным X-Integration-Token пропускаем (в Docker они идут по внутренней сети).
+$__reqPath = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '');
+if (!str_starts_with($__reqPath, '/api/uznat/') || !\App\Services\Uznat::tokenMatches($_SERVER['HTTP_X_INTEGRATION_TOKEN'] ?? null)) {
+    DeviceGate::enforce();
+}
 
 Auth::start();
 I18n::init();
@@ -81,6 +85,13 @@ $router->get('/brand/mark.svg', function () {
 $setup = new SetupController();
 $router->get('/setup', [$setup, 'show']);
 $router->post('/setup', [$setup, 'store']);
+
+// -- Объединённый режим с «Узнать товар»: единая регистрация и бесшовный переход (SSO) ----
+$uznat = new \App\Controllers\UznatController();
+$router->get('/api/uznat/setup-status', [$uznat, 'setupStatus']);
+$router->post('/api/uznat/setup', [$uznat, 'provisionSetup']);
+$router->post('/api/uznat/sso-ticket', [$uznat, 'issueSsoTicket']);
+$router->get('/auth/sso', [$uznat, 'consumeSso']);
 
 // -- Авторизация -------------------------------------------------------
 $auth = new AuthController();

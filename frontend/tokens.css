@@ -7,31 +7,31 @@
    Внешних шрифтов и адресов нет: магазин может быть без интернета. Страницы пока подключают app.css; tokens.css подключается при редизайне. */
 
 :root {
-  /* ---- цвета, светлая тема (смысловые имена; палитра: графит, бумага, ценник, метка, кобальт, рубин) ---- */
-  --bg: #F3F4F6;            /* бумага */
-  --surface: #FFFFFF;       /* ценник: карточки, поля */
+  /* ---- цвета, светлая тема: Tactical Bento (единая система с ShopBase CRM) ---- */
+  --bg: #F4F4F5;            /* холодный цинк-фон (Bento canvas) */
+  --surface: #FFFFFF;       /* Bento-карточки, панели, поля */
   --qr-paper: #FFFFFF;      /* под QR-кодом всегда белое, в любой теме: иначе камера телефона его не прочтёт */
-  --surface-2: #EAECEF;     /* вторичные заливки: чипы, строки таблиц */
-  --ink: #171B21;           /* графит: основной текст */
-  --ink-muted: #59636F;     /* второстепенный текст */
-  --line: #DDE1E6;          /* разделители (не граница поля) */
-  --line-strong: #808A96;   /* граница полей ввода и контролов (≥ 3:1 и на бумаге, и на ценнике) */
-  --action: #0F766E;        /* бирюза бренда: основная кнопка, выбранный пункт */
+  --surface-2: #E4E4E7;     /* вторичные заливки: чипы, hover, утопленные блоки */
+  --ink: #09090B;           /* глубокий чёрный: основной текст и активные элементы */
+  --ink-muted: #52525B;     /* второстепенный текст (7.0:1+ на --bg и --surface) */
+  --line: #E4E4E7;          /* чёткие 1px Bento-границы */
+  --line-strong: #71717A;   /* граница полей ввода и контролов (≥ 3:1) */
+  --action: #0369A1;        /* электрический сине-голубой: главная кнопка, сканер */
   --on-action: #FFFFFF;     /* текст на основной кнопке */
-  --action-edge: #0F766E;   /* рамка основной кнопки */
-  --action-hover: #0D5E57;  /* основная кнопка под указателем: темнее, текст по-прежнему читается */
-  --action-soft: #E0F2EF;   /* мягкая заливка: выбранный пункт меню и вкладка настроек */
-  --action-ink: #0B5F58;    /* текст и значок на мягкой заливке */
-  --link: #0F766E;          /* ссылки — тем же акцентом */
-  --focus: #0F766E;         /* кольцо фокуса (с отступом 2px — видно и вокруг основной кнопки) */
-  --danger: #C4262E;        /* рубин: ошибки */
-  --danger-soft: #FBE7E8;
-  --ok: #17693D;
-  --ok-soft: #E1F2E8;
-  --notice-soft: #FFF3C4;   /* подсказки и «не уверен» */
-  --stage: #171B21;         /* видоискатель камеры: тёмный в любой теме */
-  --on-stage: #FFFFFF;
-  --mark: #2DD4BF;          /* рамка-метка «поймал товар»: светлая бирюза, заметна на тёмном видоискателе */
+  --action-edge: #0369A1;   /* рамка основной кнопки */
+  --action-hover: #075985;  /* основная кнопка под указателем */
+  --action-soft: #E0F2FE;   /* мягкая заливка акцента */
+  --action-ink: #075985;    /* текст и значок на мягкой заливке */
+  --link: #0369A1;          /* ссылки */
+  --focus: #0284C7;         /* кольцо фокуса */
+  --danger: #B91C1C;        /* ошибки */
+  --danger-soft: #FEE2E2;
+  --ok: #15803D;            /* успех / совпадение */
+  --ok-soft: #DCFCE7;
+  --notice-soft: #FEF3C7;   /* подсказки и «не уверен» */
+  --stage: #09090B;         /* видоискатель камеры: глубокий чёрный в любой теме */
+  --on-stage: #FAFAFA;
+  --mark: #38BDF8;          /* рамка-метка «поймал товар»: яркий синий на чёрном видоискателе */
 
   /* ---- шрифт: системный (родной вид на каждом устройстве, ноль байт, работает офлайн) ---- */
   --font-sans: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
@@ -50,7 +50,7 @@
   --fw-medium: 500;
   --fw-bold: 700;
 
-  /* ---- сетка 4 px, скругления по значимости (не одно на всё) ---- */
+  /* ---- сетка 4 px, скругления Tactical Bento (чёткие и собранные) ---- */
   --sp-1: 0.25rem;
   --sp-2: 0.5rem;
   --sp-3: 0.75rem;
@@ -59,16 +59,16 @@
   --sp-6: 2rem;
   --sp-7: 3rem;
   --r-s: 6px;               /* поля, чипы */
-  --r-m: 10px;              /* кнопки, карточки списков */
-  --r-tag: 14px;            /* карточки: ценник, группы настроек, панели (мягкий угол) */
-  --r-l: 20px;              /* нижняя панель на телефоне */
+  --r-m: 8px;               /* кнопки, пункты меню */
+  --r-tag: 12px;            /* Bento-карточки: ценник, группы настроек, панели */
+  --r-l: 16px;              /* нижняя панель на телефоне */
   --r-pill: 999px;
   --hit: 44px;              /* минимальный размер нажимаемого места */
 
-  /* ---- тени: мягкие; у карточек — едва заметная, у ценника — чуть сильнее, у нижней панели — вверх ---- */
-  --shadow-card: 0 1px 2px rgba(23, 27, 33, 0.05), 0 2px 8px rgba(23, 27, 33, 0.04);
-  --shadow-tag: 0 1px 2px rgba(23, 27, 33, 0.06), 0 8px 24px rgba(23, 27, 33, 0.10);
-  --shadow-sheet: 0 -8px 32px rgba(23, 27, 33, 0.18);
+  /* ---- тени: ультра-чистые, форму держат чёткие 1px границы ---- */
+  --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-tag: 0 1px 2px rgba(9, 9, 11, 0.05), 0 4px 12px rgba(9, 9, 11, 0.06);
+  --shadow-sheet: 0 -8px 28px rgba(9, 9, 11, 0.16);
 
   /* ---- движение: отвечает на действие человека; единственное «само по себе» — фиксация рамки на товаре ---- */
   --dur-fast: 120ms;
@@ -93,62 +93,62 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0F1318;
-    --surface: #1A2028;
-    --surface-2: #232B35;
-    --ink: #E9ECF0;
-    --ink-muted: #A0AAB5;
-    --line: #2B3440;
-    --line-strong: #6B7683;
-    --action: #2DD4BF;
-    --on-action: #042F2E;
-    --action-edge: #2DD4BF;
-    --action-hover: #5EEAD4;
-    --action-soft: #133A36;
-    --action-ink: #7DE3D3;
-    --link: #5EEAD4;
-    --focus: #5EEAD4;
-    --danger: #FF8F96;
-    --danger-soft: #3A1D20;
-    --ok: #6FD39B;
-    --ok-soft: #14301F;
-    --notice-soft: #3A3010;
-    --stage: #0B0E12;
-    --on-stage: #FFFFFF;
-    --mark: #2DD4BF;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30);
-    --shadow-tag: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
-    --shadow-sheet: 0 -1px 0 rgba(255, 255, 255, 0.08);
+    --bg: #09090B;
+    --surface: #111114;
+    --surface-2: #1C1C21;
+    --ink: #FAFAFA;
+    --ink-muted: #A1A1AA;
+    --line: #27272A;
+    --line-strong: #71717A;
+    --action: #38BDF8;
+    --on-action: #09090B;
+    --action-edge: #38BDF8;
+    --action-hover: #7DD3FC;
+    --action-soft: #0C2D42;
+    --action-ink: #7DD3FC;
+    --link: #38BDF8;
+    --focus: #38BDF8;
+    --danger: #F87171;
+    --danger-soft: #351417;
+    --ok: #4ADE80;
+    --ok-soft: #0D2818;
+    --notice-soft: #33270B;
+    --stage: #000000;
+    --on-stage: #FAFAFA;
+    --mark: #38BDF8;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-tag: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-sheet: 0 -1px 0 rgba(255, 255, 255, 0.10);
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0F1318;
-  --surface: #1A2028;
-  --surface-2: #232B35;
-  --ink: #E9ECF0;
-  --ink-muted: #A0AAB5;
-  --line: #2B3440;
-  --line-strong: #6B7683;
-  --action: #2DD4BF;
-  --on-action: #042F2E;
-  --action-edge: #2DD4BF;
-  --action-hover: #5EEAD4;
-  --action-soft: #133A36;
-  --action-ink: #7DE3D3;
-  --link: #5EEAD4;
-  --focus: #5EEAD4;
-  --danger: #FF8F96;
-  --danger-soft: #3A1D20;
-  --ok: #6FD39B;
-  --ok-soft: #14301F;
-  --notice-soft: #3A3010;
-  --stage: #0B0E12;
-  --on-stage: #FFFFFF;
-  --mark: #2DD4BF;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30);
-  --shadow-tag: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 -1px 0 rgba(255, 255, 255, 0.08);
+  --bg: #09090B;
+  --surface: #111114;
+  --surface-2: #1C1C21;
+  --ink: #FAFAFA;
+  --ink-muted: #A1A1AA;
+  --line: #27272A;
+  --line-strong: #71717A;
+  --action: #38BDF8;
+  --on-action: #09090B;
+  --action-edge: #38BDF8;
+  --action-hover: #7DD3FC;
+  --action-soft: #0C2D42;
+  --action-ink: #7DD3FC;
+  --link: #38BDF8;
+  --focus: #38BDF8;
+  --danger: #F87171;
+  --danger-soft: #351417;
+  --ok: #4ADE80;
+  --ok-soft: #0D2818;
+  --notice-soft: #33270B;
+  --stage: #000000;
+  --on-stage: #FAFAFA;
+  --mark: #38BDF8;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-tag: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-sheet: 0 -1px 0 rgba(255, 255, 255, 0.10);
 }
 
 /* «Уменьшить анимацию» в системе: движения нет вовсе (рамка просто появляется на месте). */

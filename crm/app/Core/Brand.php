@@ -16,6 +16,8 @@ final class Brand
     public const DEFAULT_NAME = 'ShopBase';
     public const DEFAULT_LOGO = '/assets/img/shopbase-icon.svg';
     public const DEFAULT_ICON = '/assets/img/shopbase-icon.svg';
+    /** Общая иконка объединённого режима («Узнать товар» + CRM): используется вместо shopbase-icon.svg, когда CRM работает в составе «Узнать товар». */
+    public const COMBINED_LOGO = '/assets/img/uznat-crm-icon.svg';
     public const SETTING_LOGO = 'shop_logo';
 
     /** Свой логотип: только наши загрузки (/uploads/brand/…) или картинка из комплекта программы (демо). */
@@ -63,13 +65,25 @@ final class Brand
         return self::$logo;
     }
 
+    /** Значок программы по умолчанию: в объединённом режиме — общая иконка «Узнать товар + CRM», отдельно — ShopBase. */
+    public static function defaultLogo(): string
+    {
+        return \App\Services\Uznat::enabled() ? self::COMBINED_LOGO : self::DEFAULT_LOGO;
+    }
+
+    /** Цвет темы программы: бирюзовый в объединённом режиме, сливовый в отдельной CRM. */
+    public static function themeColor(): string
+    {
+        return \App\Services\Uznat::enabled() ? '#0f766e' : self::MARK_COLOR;
+    }
+
     /**
      * Логотип для шапки, входа, чека и т. п.: свой логотип; без него, но с названием магазина — квадрат с инициалами
      * (этап 7.10: «ShopBase» после ввода названия на глаза не попадается); ничего не задано — значок программы.
      */
     public static function logoUrl(): string
     {
-        return self::customLogo() ?? (self::hasCustomName() ? self::markUrl() : self::DEFAULT_LOGO);
+        return self::customLogo() ?? (self::hasCustomName() ? self::markUrl() : self::defaultLogo());
     }
 
     /** Значок вкладки и окна программы — то же правило, что у логотипа. */
@@ -176,7 +190,7 @@ final class Brand
             'scope'            => '/',
             'display'          => 'standalone',
             'background_color' => '#f4f1f6',
-            'theme_color'      => '#6d2c5e',
+            'theme_color'      => self::themeColor(),
             'icons'            => [
                 ['src' => $icon, 'sizes' => 'any', 'type' => $type, 'purpose' => 'any'],
             ],

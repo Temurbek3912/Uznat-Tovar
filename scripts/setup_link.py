@@ -51,25 +51,29 @@ def link_url(token: str, *, port: int = 8000, scheme: str = "http") -> str:
 
 
 def make_link(username: str | None = None, *, if_needed: bool = False) -> dict:
-    """{"needed": bool, "token": str|None, "username": str|None, "error": str|None}. needed — ПИН ещё ни у кого нет."""
+    """{"needed": bool, "token": str|None, "username": str|None, "mode": str|None, "error": str|None}.
+    needed — нужна единая первичная регистрация (новая установка «Узнать товар» или пустая CRM)."""
     from app.db.session import SessionLocal
+    from app.services import crm_client
     from app.services.auth_service import AuthService
 
     with SessionLocal() as db:
         service = AuthService(db)
         try:
-            needed = not service.pin_users()
+            crm_setup_needed = bool(crm_client.get_setup_status().get("setup_needed")) if crm_client.crm_enabled() else False
+            needed = service.needs_onboarding(crm_setup_needed=crm_setup_needed)
         except Exception as exc:        # noqa: BLE001 — нет таблиц: программа ещё не запускалась на этой версии
-            return {"needed": False, "token": None, "username": None,
+            return {"needed": False, "token": None, "username": None, "mode": None,
                     "error": f"База не готова ({exc.__class__.__name__}) — сначала запустите программу"}
         if if_needed and not needed:
-            return {"needed": False, "token": None, "username": None, "error": None}
+            return {"needed": False, "token": None, "username": None, "mode": None, "error": None}
         user = service.setup_link_target(username)
         if user is None:
-            return {"needed": needed, "token": None, "username": None,
+            return {"needed": needed, "token": None, "username": None, "mode": None,
                     "error": "Нет такого сотрудника" if username else "В программе нет ни одного администратора"}
         token, _ = service.create_setup_link(user)
-        return {"needed": needed, "token": token, "username": user.username, "error": None}
+        return {"needed": needed, "token": token, "username": user.username,
+                "mode": "onboarding" if needed else "pin_reset", "error": None}
 
 
 def main(argv: list[str] | None = None) -> int:

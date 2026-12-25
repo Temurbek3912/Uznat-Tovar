@@ -130,7 +130,7 @@ def test_setup_link_flow(env):
     assert info["this_computer"] is True and info["setup_needed"] is True and info["users"] == []
     raw = _link(env)
     check = env.local.post("/api/v1/auth/setup/check", json={"token": raw}).json()
-    assert check == {"valid": True, "username": "admin"}
+    assert check["valid"] is True and check["username"] == "admin"
     assert env.local.post("/api/v1/auth/setup", json={"token": raw, "pin": "111111"}).json()["code"] == "pin_too_simple"
     resp = env.local.post("/api/v1/auth/setup", json={"token": raw, "pin": PIN})
     assert resp.status_code == 200, resp.text

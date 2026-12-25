@@ -49,6 +49,7 @@ from app.core.security import (
 )
 from app.db.models import (
     ApiToken,
+    AuditEvent,
     AuthMfaChallenge,
     AuthRecoveryCode,
     AuthSessionMeta,
@@ -569,6 +570,82 @@ class AuthService:
         security.pin_hash, security.pin_set_at, security.pin_failures = hash_password(value), utcnow(), 0
         self._end_all_sessions(user.id)
         self._audit("user.pin_set", user.id, reason="setup_link")
+        self.db.commit()
+        self.db.refresh(user)
+        return user
+
+    def onboarding_completed(self) -> bool:
+        """True, если единая первичная регистрация уже была пройдена хотя бы раз."""
+        return self.db.execute(
+            select(AuditEvent.id).where(AuditEvent.action == "user.onboarding_completed").limit(1)
+        ).scalar_one_or_none() is not None
+
+    def is_first_run_setup(self, user: User) -> bool:
+        """True, если первичная регистрация ещё не пройдена и ПИН ещё ни у кого не задан."""
+        if self.onboarding_completed():
+            return False
+        security = self._security(user.id)
+        return (security is None or security.pin_set_at is None) and not self.pin_users()
+
+    def needs_onboarding(self, *, crm_setup_needed: bool = False) -> bool:
+        """Нужна ли единая регистрация при старте: пуста CRM или не завершена первичная настройка «Узнать товар»."""
+        if crm_setup_needed:
+            return True
+        if self.onboarding_completed():
+            return False
+        return not self.pin_users()
+
+    def complete_onboarding(
+        self,
+        raw: str | None,
+        *,
+        username: str,
+        password: str,
+        pin: str | None = None,
+    ) -> User:
+        """Единая первичная регистрация: задаёт логин, пароль и (по желанию) ПИН-код.
+        По одноразовой ссылке (raw задан) или напрямую на этом компьютере при первом запуске (raw=None)."""
+        clean_user = validate_username(username)
+        check_password_policy(password)
+        clean_pin: str | None = None
+        if pin is not None and pin.strip() != "":
+            try:
+                clean_pin = local_pin.check_pin(pin)
+            except local_pin.PinPolicyError as exc:
+                raise PinError(str(exc), exc.code) from exc
+
+        link = None
+        if raw:
+            link = self._setup_link(raw, lock=True)
+            user = self.db.get(User, link.user_id) if link is not None else None
+            if link is None or user is None or not account_status.can_sign_in(
+                    is_active=user.is_active, archived_at=user.archived_at, access_until=user.access_until, now=utcnow()):
+                raise SetupLinkError("Ссылка устарела или уже использована. Получите новую: «Забыли ПИН» на этом компьютере")
+        else:
+            user = self.setup_link_target(None)
+            if user is None:
+                user = self.create_user(clean_user, password, Role.ADMIN)
+                self.set_owner(user.id)
+
+        canon = canonical_username(clean_user)
+        if canon != canonical_username(user.username):
+            existing = self.db.execute(select(User).where(User.username == canon)).scalar_one_or_none()
+            if existing is not None and existing.id != user.id:
+                raise UserAlreadyExistsError(f"Пользователь «{canon}» уже существует")
+            user.username = canon
+
+        if link is not None:
+            link.used_at = utcnow()
+        user.password_hash = hash_password(password)
+        security = self._security(user.id, create=True, lock=True)
+        security.must_change_password = False
+        security.temp_password_expires_at = None
+        if clean_pin is not None:
+            security.pin_hash = hash_password(clean_pin)
+            security.pin_set_at = utcnow()
+            security.pin_failures = 0
+        self._end_all_sessions(user.id)
+        self._audit("user.onboarding_completed", user.id, after={"username": user.username, "has_pin": clean_pin is not None})
         self.db.commit()
         self.db.refresh(user)
         return user

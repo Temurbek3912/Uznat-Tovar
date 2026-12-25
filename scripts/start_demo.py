@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Callable
 
 from app.core import hardware
-from scripts import child_tie, phone_url, public_access, vision_engine
+from scripts import child_tie, crm_runtime, phone_url, public_access, vision_engine
 from scripts.preflight import parse_host_port
 from scripts.setup_link import write_run_mode
 
@@ -55,6 +55,7 @@ class Service:
     name: str
     argv: list[str]
     optional: bool = False          # остановилась — программа работает дальше (туннель входа из интернета)
+    env: dict | None = None         # отдельное окружение (например, для встроенной CRM)
 
 
 def tls_files(root: Path) -> tuple[str, str] | None:
@@ -454,7 +455,7 @@ def _print_qr(d: Deps, url: str) -> None:
 
 
 def _show_addresses(d: Deps, port: int, no_browser: bool, tls: bool = False,
-                    public_url: str = "", child_env: dict | None = None) -> None:
+                    public_url: str = "", child_env: dict | None = None, crm_url: str = "") -> None:
     out = d.out
     scheme = "https" if tls else "http"
     local = f"{scheme}://localhost:{port}/ui/"
@@ -492,8 +493,13 @@ def _show_addresses(d: Deps, port: int, no_browser: bool, tls: bool = False,
         out("IP в локальной сети не определён (нет Wi-Fi?) — телефон не подключится; страницы доступны на этом компьютере.")
     # Документ 18, §12: в запуске без Docker управление действует только с самого компьютера (адрес localhost), с телефонов — нет.
     out(f"Управление (на этом компьютере): {local}admin.html")
+    if crm_url:
+        out(f"CRM (касса, клиенты, рассрочка): {crm_url}/")
     if setup_url:
-        out(f"\nПЕРВЫЙ ВХОД ({setup.get('username')}): придумайте ПИН-код на этой странице (действует 30 минут):\n\n    {setup_url}\n")
+        if setup.get("mode") == "onboarding":
+            out(f"\nПЕРВЫЙ ЗАПУСК: единая регистрация магазина и владельца (действует 30 минут):\n\n    {setup_url}\n")
+        else:
+            out(f"\nПЕРВЫЙ ВХОД ({setup.get('username')}): придумайте ПИН-код на этой странице (действует 30 минут):\n\n    {setup_url}\n")
     else:
         out("Забыли ПИН? Запустите «Забыли ПИН.bat» в папке программы.")
     out("Остановить: Ctrl+C в этом окне (или просто закройте его).")
@@ -604,7 +610,7 @@ def run(opts: Options, deps: Deps | None = None, services: list[Service] | None 
 
 
 def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, status_file: Path, tls,
-            public_url: str = "") -> int:
+            public_url: str = "", crm_rt=None, crm_url: str = "") -> int:
     """Запуск служб, ожидание готовности API и моделей, адреса и QR, остановка по Ctrl+C (общая часть обоих режимов)."""
     out = d.out
     log_dir = d.root / "logs"
@@ -617,7 +623,8 @@ def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, st
     try:
         for svc in services:
             logf = open(log_dir / f"{svc.name}.log", "wb")
-            procs.append((svc, d.popen(svc.argv, cwd=str(d.root), stdout=logf, stderr=subprocess.STDOUT, env=child_env), logf))
+            svc_env = svc.env if svc.env is not None else child_env
+            procs.append((svc, d.popen(svc.argv, cwd=str(d.root), stdout=logf, stderr=subprocess.STDOUT, env=svc_env), logf))
             try:
                 d.tie_child(procs[-1][1])            # закроется и при жёстком завершении программы (scripts/child_tie.py)
             except Exception:            # noqa: BLE001 — не получилось: остановится обычным путём (Ctrl+C)
@@ -658,9 +665,12 @@ def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, st
         for note in _rebuilt_index_notes(status):
             out(note)
 
+        if crm_rt is not None:
+            d.tcp_wait("127.0.0.1", crm_rt.crm_port, 10.0)
         write_run_mode(lite=opts.lite, port=opts.port, scheme="https" if tls else "http",
                        database_url=child_env.get("DATABASE_URL"), path=d.root / "data" / "run_mode.json")
-        _show_addresses(d, opts.port, opts.no_browser, tls=bool(tls), public_url=public_url, child_env=child_env)
+        _show_addresses(d, opts.port, opts.no_browser, tls=bool(tls), public_url=public_url, child_env=child_env,
+                        crm_url=crm_url)
         reported: set = set()
         while True:
             d.sleep(1.0)
@@ -674,6 +684,8 @@ def _launch(opts: Options, d: Deps, services: list[Service], child_env: dict, st
         return 0
     finally:
         _stop_all(procs, out)
+        if crm_rt is not None:
+            crm_rt.stop()
 
 
 def _rebuilt_index_notes(status: dict | None) -> list[str]:
@@ -737,11 +749,33 @@ def run_lite(opts: Options, d: Deps, services: list[Service] | None = None) -> i
         settings = d.load_settings()
     except Exception:            # noqa: BLE001 — без настроек вход из интернета просто не включается
         settings = None
+    crm_rt = None
+    crm_url = ""
+    if services is None and crm_runtime.is_installed(d.root):
+        try:
+            crm_token = child_env.get("CRM_INTEGRATION_TOKEN") or getattr(settings, "crm_integration_token", "") or ""
+            out("Запускаю встроенную CRM (MariaDB + PHP)...")
+            crm_rt = crm_runtime.start_crm(d.root, uznat_port=opts.port, crm_token=crm_token,
+                                           tie_child=d.tie_child, out=out)
+            crm_url = f"http://localhost:{crm_rt.crm_port}"
+            child_env["CRM_URL"] = crm_url
+            child_env["CRM_INTERNAL_URL"] = f"http://127.0.0.1:{crm_rt.crm_port}"
+            child_env["UZNAT_PUBLIC_URL"] = f"http://localhost:{opts.port}"
+            if crm_token:
+                child_env["CRM_INTEGRATION_TOKEN"] = crm_token
+        except Exception as exc:    # noqa: BLE001 — сбой CRM не останавливает запуск «Узнать товар»
+            out(f"ВНИМАНИЕ: CRM не запустилась ({exc}). «Узнать товар» работает дальше.")
+            if crm_rt is not None:
+                crm_rt.stop()
+                crm_rt = None
     plan = public_access_plan(opts, d, settings)
     customer_port = apply_public_plan(plan, d, opts, settings, child_env)
     services = services if services is not None else lite_commands(d.python, opts.port, tls, customer_port)
+    if crm_rt is not None:
+        services = [*services, Service("crm", crm_rt.php_argv, optional=True, env=crm_rt.env)]
     services = with_tunnel(services, plan, customer_port) + ([vision] if vision else [])
-    return _launch(opts, d, services, child_env, status_file, tls, public_url=plan.shop_url if customer_port else "")
+    return _launch(opts, d, services, child_env, status_file, tls,
+                   public_url=plan.shop_url if customer_port else "", crm_rt=crm_rt, crm_url=crm_url)
 
 
 def main(argv: list[str] | None = None, deps: Deps | None = None) -> int:
